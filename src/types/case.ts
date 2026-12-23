@@ -1,3 +1,25 @@
+// src/types/case.ts
+export type CaseMode = 'diagnostic' | 'procedural' | 'oral_quiz';
+
+export type DepartmentModePreference = 'auto' | CaseMode | 'exclude';
+
+export interface ProceduralBriefData {
+  setting_label: string;
+  monitor_status: string;
+  available_equipment: string[];
+  planned_traps: string[];
+}
+
+export interface OralQuizQuestion {
+  prompt: string;
+  expected_key_points: string[];
+}
+
+export interface OralQuizPlanData {
+  clinical_hook: string;
+  questions: OralQuizQuestion[];
+}
+
 export interface TriageData {
   age: number;
   sex: string;
@@ -13,7 +35,7 @@ export interface TriageData {
 }
 
 export interface PersonaData {
-  speaker: 'hasta' | 'refakatci_ebeveyn';
+  speaker: 'hasta' | 'refakatci_ebeveyn' | 'hemsire_asistan' | 'vizit_hocasi';
   archetype: 'gecistiren' | 'panik' | 'detayci' | 'halk_dili' | 'unutkan' | 'isbirlikci';
   tone_instructions: string;
   background: string;
@@ -28,6 +50,9 @@ export interface HiddenAnamnesisData {
 }
 
 export interface PhysicalExamData {
+  rutin_poliklinik_bakisi?: string;
+  acil_sistemik_tarama?: string;
+  ozel_manevralar?: Record<string, string>;
   genel: string;
   kardiyovaskuler: string;
   solunum: string;
@@ -60,6 +85,7 @@ export interface CaseCard {
   source_note_title: string;
   department: string;
   setting: 'poliklinik' | 'acil_gizli';
+  case_mode?: CaseMode;
   grounding_used: boolean;
   triage: TriageData;
   persona: PersonaData;
@@ -67,6 +93,8 @@ export interface CaseCard {
   physical_exam: PhysicalExamData;
   diagnostics: DiagnosticsData;
   gold_standard: GoldStandardData;
+  procedural_brief?: ProceduralBriefData;
+  oral_quiz_plan?: OralQuizPlanData;
 }
 
 export interface NoteDocument {

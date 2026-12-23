@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FlaskConical,
+  GraduationCap,
   Loader2,
   LogOut,
   MessageSquare,
@@ -13,7 +14,14 @@ import {
   Stethoscope,
   X,
 } from 'lucide-react';
-import type { CaseCard, CaseSession, ChatMessage, ExamLogEntry, UserDiagnosis } from '../types/case';
+import type {
+  CaseCard,
+  CaseMode,
+  CaseSession,
+  ChatMessage,
+  ExamLogEntry,
+  UserDiagnosis,
+} from '../types/case';
 import { db, type StoredSettings } from '../db/database';
 import {
   askPatient,
@@ -28,7 +36,7 @@ export interface CaseWorkspaceProps {
   session: CaseSession;
   settings: StoredSettings;
   onSessionUpdate: (updated: CaseSession) => void;
-  onFinishCase: (diagnosis: UserDiagnosis) => Promise<void>;
+  onFinishCase: (diagnosis?: UserDiagnosis) => Promise<void>;
   onExitCase: () => void;
   isEvaluating: boolean;
   evaluationError: string | null;
@@ -39,12 +47,20 @@ type InputMode = 'chat' | 'exam';
 /** IndexedDB kaydında ekstra metadata olarak tutulan model bilgisini tip-güvenli okur. */
 type ChatMessageWithMeta = ChatMessage & { modelUsed?: string };
 
-const EXAM_SHORTCUTS: readonly { key: ShortcutKey; label: string }[] = [
+const DIAGNOSTIC_SHORTCUTS: readonly { key: ShortcutKey; label: string }[] = [
   { key: 'fizik_muayene', label: 'Fizik Muayene' },
   { key: 'hemogram', label: 'Hemogram' },
   { key: 'biyokimya', label: 'Biyokimya' },
   { key: 'ekg', label: 'EKG' },
   { key: 'tit', label: 'TİT' },
+];
+
+const PROCEDURAL_SHORTCUTS: readonly { key: ShortcutKey; label: string }[] = [
+  { key: 'monitor_ritim', label: 'Monitör / Ritim' },
+  { key: 'bilinc_refleks', label: 'Bilinç & Refleks' },
+  { key: 'oksijen_spo2', label: 'Oksijen / SpO₂' },
+  { key: 'ekipman_ortam', label: 'Ekipman & Ortam' },
+  { key: 'solunum_sesleri', label: 'Solunum Sesleri' },
 ];
 
 const EXAM_TYPE_LABELS: Record<ExamLogEntry['type'], string> = {
@@ -71,6 +87,10 @@ export function CaseWorkspace({
   isEvaluating,
   evaluationError,
 }: CaseWorkspaceProps) {
+  const caseMode: CaseMode = caseCard.case_mode ?? 'diagnostic';
+  const isProcedural = caseMode === 'procedural';
+  const isOralQuiz = caseMode === 'oral_quiz';
+
   const [mode, setMode] = useState<InputMode>('chat');
   const [input, setInput] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -85,6 +105,8 @@ export function CaseWorkspace({
     [session.exam_logs],
   );
 
+  const shortcuts = isProcedural ? PROCEDURAL_SHORTCUTS : DIAGNOSTIC_SHORTCUTS;
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [session.messages.length, isBusy]);
@@ -96,7 +118,7 @@ export function CaseWorkspace({
 
   const handleSendChat = async (questionText: string): Promise<void> => {
     const trimmed = questionText.trim();
-    if (!trimmed || isBusy) return;
+    if (!trimmed || isBusy || isEvaluating) return;
 
     setErrorMsg(null);
     setInput('');
@@ -129,7 +151,7 @@ export function CaseWorkspace({
         messages: [...withUser.messages, patientMessage],
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Hasta yanıtı alınamadı.';
+      const msg = error instanceof Error ? error.message : 'Yanıt alınamadı.';
       setErrorMsg(msg);
     } finally {
       setIsBusy(false);
@@ -141,7 +163,7 @@ export function CaseWorkspace({
     shortcutKey?: ShortcutKey,
   ): Promise<void> => {
     const trimmed = requestText.trim();
-    if (!trimmed || isBusy) return;
+    if (!trimmed || isBusy || isEvaluating) return;
 
     setErrorMsg(null);
     if (!shortcutKey) setInput('');
@@ -176,7 +198,7 @@ export function CaseWorkspace({
         const invalidMsg: ChatMessageWithMeta = {
           id: crypto.randomUUID(),
           sender: 'system',
-          text: `"${trimmed}" geçerli bir muayene veya tetkik olarak algılanmadı. Hasta soruları için "Hastayla Konuş" modunu kullanın.`,
+          text: `"${trimmed}" geçerli bir kontrol veya tetkik olarak algılanmadı.`,
           timestamp: Date.now(),
           modelUsed: response.modelUsed,
         };
@@ -205,7 +227,7 @@ export function CaseWorkspace({
         messages: [...session.messages, resultMsg],
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Tetkik sonucu alınamadı.';
+      const msg = error instanceof Error ? error.message : 'Sonuç alınamadı.';
       setErrorMsg(msg);
     } finally {
       setIsBusy(false);
@@ -214,19 +236,35 @@ export function CaseWorkspace({
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
-    if (mode === 'chat') {
+    if (isOralQuiz || mode === 'chat') {
       void handleSendChat(input);
     } else {
       void handleRequestExam(input);
     }
   };
 
+  const speakerLabel = isProcedural
+    ? 'Hemşire / Asistan'
+    : isOralQuiz
+      ? 'Vizit Hocası'
+      : caseCard.persona.speaker === 'refakatci_ebeveyn'
+        ? 'Hasta Yakını (Ebeveyn)'
+        : 'Hasta';
+
+  const finishButtonLabel = isOralQuiz
+    ? 'Sözlüyü Bitir & Karneyi Al'
+    : isProcedural
+      ? 'Müdahaleyi Bitir & Değerlendir'
+      : 'Tanı Koy & Bitir';
+
   const renderNotebookList = () => (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
         <div className="flex items-center gap-2">
-          <ClipboardList className="h-4 w-4 text-sky-400" />
-          <h2 className="text-sm font-semibold text-slate-100">Vaka Defteri</h2>
+          <ClipboardList className="h-4 w-4 text-sky-400"/>
+          <h2 className="text-sm font-semibold text-slate-100">
+            {isProcedural ? 'Müdahale & Kontrol Defteri' : 'Vaka Defteri'}
+          </h2>
           <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
             {session.exam_logs.length}
           </span>
@@ -237,14 +275,16 @@ export function CaseWorkspace({
           className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 lg:hidden"
           aria-label="Vaka Defterini Kapat"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4"/>
         </button>
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {session.exam_logs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-800 p-5 text-center text-xs text-slate-400">
-            Henüz muayene veya tetkik istenmedi. Alt bardan &ldquo;Muayene &amp; Tetkik İste&rdquo; moduna geçerek sonuçları burada biriktirebilirsin.
+            {isProcedural
+              ? 'Henüz monitör veya durum kontrolü yapılmadı. Alt bardan "Monitör & Durum Kontrolü" moduna geçerek bulguları burada biriktirebilirsin.'
+              : 'Henüz muayene veya tetkik istenmedi. Alt bardan "Muayene & Tetkik İste" moduna geçerek sonuçları burada biriktirebilirsin.'}
           </div>
         ) : (
           session.exam_logs.map((entry) => (
@@ -278,53 +318,90 @@ export function CaseWorkspace({
         <button
           type="button"
           onClick={onExitCase}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+          disabled={isEvaluating}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50"
         >
-          <LogOut className="h-3.5 w-3.5" />
+          <LogOut className="h-3.5 w-3.5"/>
           Vakadan Çık
         </button>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowNotebookMobile(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:hidden"
-          >
-            <ClipboardList className="h-3.5 w-3.5 text-sky-400" />
-            Vaka Defteri
-            <span className="rounded-full bg-sky-600/30 px-1.5 py-0.2 text-[11px] text-sky-300">
-              {session.exam_logs.length}
-            </span>
-          </button>
+          {!isOralQuiz && (
+            <button
+              type="button"
+              onClick={() => setShowNotebookMobile(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:hidden"
+            >
+              <ClipboardList className="h-3.5 w-3.5 text-sky-400"/>
+              Vaka Defteri
+              <span className="rounded-full bg-sky-600/30 px-1.5 py-0.2 text-[11px] text-sky-300">
+                {session.exam_logs.length}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={() => setShowDiagnosisModal(true)}
-            disabled={isBusy}
+            onClick={() => {
+              if (isOralQuiz) {
+                void onFinishCase(undefined);
+              } else {
+                setShowDiagnosisModal(true);
+              }
+            }}
+            disabled={isBusy || isEvaluating}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 disabled:opacity-50"
           >
-            <ClipboardCheck className="h-4 w-4" />
-            Tanı Koy &amp; Bitir
+            {isEvaluating ? (
+              <Loader2 className="h-4 w-4 animate-spin"/>
+            ) : (
+              <ClipboardCheck className="h-4 w-4"/>
+            )}
+            {isEvaluating ? 'Değerlendiriliyor...' : finishButtonLabel}
           </button>
         </div>
       </div>
 
-      {/* Sabit Triyaj Kartı */}
+      {/* Sabit Triyaj / Mod Kartı */}
       <TriageHeader caseCard={caseCard} />
 
-      {/* Ana Çalışma Alanı: Sohbet + Vaka Defteri */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[1fr_360px]">
+      {/* Ana Çalışma Alanı */}
+      <div
+        className={`grid min-h-0 flex-1 grid-cols-1 gap-3 ${
+          isOralQuiz ? '' : 'lg:grid-cols-[1fr_360px]'
+        }`}
+      >
         {/* Sol/Orta: Klinik Akış ve Girdi */}
         <div className="flex min-h-0 flex-col rounded-2xl border border-slate-800 bg-slate-900/70">
           {/* Mesaj Akışı */}
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
             {session.messages.length === 0 && (
               <div className="mx-auto my-8 max-w-md rounded-2xl border border-slate-800 bg-slate-950/60 p-5 text-center text-sm text-slate-400">
-                <Stethoscope className="mx-auto mb-2.5 h-6 w-6 text-sky-400/80" />
-                <p className="font-medium text-slate-200">Muayene Odasına Hoş Geldin</p>
-                <p className="mt-1 text-xs leading-relaxed">
-                  Aşağıdan hasta ile konuşarak anamnez alabilir veya &ldquo;Muayene &amp; Tetkik İste&rdquo; moduna geçip bulguları inceleyebilirsin.
-                </p>
+                {isOralQuiz ? (
+                  <>
+                    <GraduationCap className="mx-auto mb-2.5 h-6 w-6 text-indigo-400/80"/>
+                    <p className="font-medium text-slate-200">Vizit Sözlüsü Başladı</p>
+                    <p className="mt-1 text-xs leading-relaxed">
+                      Yukarıdaki ilk soruya yanıtını yazarak sözlüye başlayabilirsin. Tüm sorular bitince üstten karneni al.
+                    </p>
+                  </>
+                ) : isProcedural ? (
+                  <>
+                    <Stethoscope className="mx-auto mb-2.5 h-6 w-6 text-amber-400/80"/>
+                    <p className="font-medium text-slate-200">Müdahale Odasına Hoş Geldin</p>
+                    <p className="mt-1 text-xs leading-relaxed">
+                      Ekibe net komutlar vererek müdahaleyi yönetebilir veya &ldquo;Monitör &amp; Durum Kontrolü&rdquo; modundan anlık bulguları kontrol edebilirsin.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Stethoscope className="mx-auto mb-2.5 h-6 w-6 text-sky-400/80"/>
+                    <p className="font-medium text-slate-200">Muayene Odasına Hoş Geldin</p>
+                    <p className="mt-1 text-xs leading-relaxed">
+                      Aşağıdan hasta ile konuşarak anamnez alabilir veya &ldquo;Muayene &amp; Tetkik İste&rdquo; moduna geçip bulguları inceleyebilirsin.
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
@@ -349,7 +426,7 @@ export function CaseWorkspace({
                     <div className="w-full max-w-2xl rounded-xl border border-slate-700/80 bg-slate-950/85 px-4 py-3 text-xs text-slate-200">
                       <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-sky-400">
                         <span className="inline-flex items-center gap-1.5">
-                          <FlaskConical className="h-3.5 w-3.5" />
+                          <FlaskConical className="h-3.5 w-3.5"/>
                           Klinik Sonuç / Sistem
                         </span>
                         <span className="text-slate-500">{formatTime(msg.timestamp)}</span>
@@ -370,8 +447,16 @@ export function CaseWorkspace({
               return (
                 <div key={msg.id} className="flex justify-start">
                   <div className="max-w-[85%] rounded-2xl rounded-bl-md border border-slate-800 bg-slate-800/80 px-4 py-2.5 text-sm text-slate-100">
-                    <p className="mb-1 text-[11px] font-medium text-emerald-400">
-                      {caseCard.persona.speaker === 'refakatci_ebeveyn' ? 'Hasta Yakını (Ebeveyn)' : 'Hasta'}
+                    <p
+                      className={`mb-1 text-[11px] font-medium ${
+                        isOralQuiz
+                          ? 'text-indigo-400'
+                          : isProcedural
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
+                      }`}
+                    >
+                      {speakerLabel}
                     </p>
                     <p className="whitespace-pre-line leading-relaxed">{msg.text}</p>
                     <div className="mt-1.5 flex items-center justify-between gap-3">
@@ -391,10 +476,23 @@ export function CaseWorkspace({
 
             {isBusy && (
               <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400"/>
                 <span>
-                  {mode === 'chat' ? 'Hasta yanıtlıyor...' : 'Muayene / tetkik sonucu hazırlanıyor...'}
+                  {isOralQuiz
+                    ? 'Vizit hocası yanıtlıyor...'
+                    : mode === 'chat'
+                      ? isProcedural
+                        ? 'Ekip yanıtlıyor...'
+                        : 'Hasta yanıtlıyor...'
+                      : 'Sonuç hazırlanıyor...'}
                 </span>
+              </div>
+            )}
+
+            {isOralQuiz && isEvaluating && (
+              <div className="flex items-center gap-2.5 rounded-xl border border-indigo-800/70 bg-indigo-950/40 px-4 py-3 text-xs text-indigo-200">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-400"/>
+                <span>Hoca sözlü yanıtlarını ders notuna göre değerlendiriyor...</span>
               </div>
             )}
 
@@ -402,56 +500,60 @@ export function CaseWorkspace({
           </div>
 
           {/* Hata Bildirimi */}
-          {errorMsg && (
+          {(errorMsg || (isOralQuiz && evaluationError)) && (
             <div className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-800/70 bg-rose-950/50 px-3.5 py-2 text-xs text-rose-200">
               <div className="flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>{errorMsg}</span>
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400"/>
+                <span>{errorMsg ?? evaluationError}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setErrorMsg(null)}
-                className="text-rose-300 hover:text-rose-100"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              {errorMsg && (
+                <button
+                  type="button"
+                  onClick={() => setErrorMsg(null)}
+                  className="text-rose-300 hover:text-rose-100"
+                >
+                  <X className="h-3.5 w-3.5"/>
+                </button>
+              )}
             </div>
           )}
 
           {/* Alt Girdi Paneli */}
           <div className="border-t border-slate-800 bg-slate-950/70 p-3">
-            {/* Mod Geçişi */}
-            <div className="mb-2.5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setMode('chat')}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none ${
-                  mode === 'chat'
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                Hastayla Konuş
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('exam')}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none ${
-                  mode === 'exam'
-                    ? 'bg-amber-600 text-white shadow-sm'
-                    : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <FlaskConical className="h-3.5 w-3.5" />
-                Muayene &amp; Tetkik İste
-              </button>
-            </div>
+            {/* Mod Geçişi (Sözlü modda gizli) */}
+            {!isOralQuiz && (
+              <div className="mb-2.5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode('chat')}
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none ${
+                    mode === 'chat'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5"/>
+                  {isProcedural ? 'Ekibe Komut / Müdahale' : 'Hastayla Konuş'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('exam')}
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none ${
+                    mode === 'exam'
+                      ? 'bg-amber-600 text-white shadow-sm'
+                      : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <FlaskConical className="h-3.5 w-3.5"/>
+                  {isProcedural ? 'Monitör & Durum Kontrolü' : 'Muayene & Tetkik İste'}
+                </button>
+              </div>
+            )}
 
-            {/* 5 Temel Spoiler'sız Kısayol (Sadece Muayene & Tetkik Modunda) */}
-            {mode === 'exam' && (
+            {/* 5 Kısayol (Sadece Muayene & Tetkik / Monitör Kontrol Modunda) */}
+            {!isOralQuiz && mode === 'exam' && (
               <div className="mb-2.5 flex flex-wrap gap-1.5">
-                {EXAM_SHORTCUTS.map((sc) => {
+                {shortcuts.map((sc) => {
                   const alreadyDone = loggedKeys.has(sc.key);
                   return (
                     <button
@@ -465,7 +567,7 @@ export function CaseWorkspace({
                           : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-amber-500/60 hover:text-amber-200'
                       }`}
                     >
-                      {alreadyDone && <Check className="h-3 w-3" />}
+                      {alreadyDone && <Check className="h-3 w-3"/>}
                       {sc.label}
                     </button>
                   );
@@ -479,34 +581,42 @@ export function CaseWorkspace({
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                disabled={isBusy}
+                disabled={isBusy || isEvaluating}
                 placeholder={
-                  mode === 'chat'
-                    ? 'Hastaya sorunuzu yazın (ör. Ağrınız ne zaman başladı, yayılıyor mu?)...'
-                    : 'Özel muayene veya tetkik yazın (ör. Troponin, Akciğer grafisi, Babinski)...'
+                  isOralQuiz
+                    ? 'Vizit sorusuna yanıtınızı yazın...'
+                    : mode === 'chat'
+                      ? isProcedural
+                        ? 'Ekibe komutunuzu veya müdahale adımınızı yazın...'
+                        : 'Hastaya sorunuzu yazın (ör. Ağrınız ne zaman başladı, yayılıyor mu?)...'
+                      : isProcedural
+                        ? 'Kontrol etmek istediğiniz parametre veya ekipmanı yazın...'
+                        : 'Özel muayene veya tetkik yazın (ör. Troponin, Akciğer grafisi, Babinski)...'
                 }
                 className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none disabled:opacity-60"
               />
               <button
                 type="submit"
-                disabled={isBusy || !input.trim()}
+                disabled={isBusy || isEvaluating || !input.trim()}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-40"
               >
-                {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                {isBusy ? <Loader2 className="h-4 w-4 animate-spin"/> : <Send className="h-4 w-4"/>}
                 <span className="hidden sm:inline">Gönder</span>
               </button>
             </form>
           </div>
         </div>
 
-        {/* Sağ Panel: Vaka Defteri (Masaüstü) */}
-        <aside className="hidden min-h-0 flex-col rounded-2xl border border-slate-800 bg-slate-900/70 lg:flex">
-          {renderNotebookList()}
-        </aside>
+        {/* Sağ Panel: Vaka Defteri (Masaüstü, Sözlü modda gizli) */}
+        {!isOralQuiz && (
+          <aside className="hidden min-h-0 flex-col rounded-2xl border border-slate-800 bg-slate-900/70 lg:flex">
+            {renderNotebookList()}
+          </aside>
+        )}
       </div>
 
       {/* Mobil Vaka Defteri Çekmecesi */}
-      {showNotebookMobile && (
+      {!isOralQuiz && showNotebookMobile && (
         <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/75 backdrop-blur-sm lg:hidden">
           <div className="h-full w-full max-w-sm border-l border-slate-800 bg-slate-900 shadow-2xl">
             {renderNotebookList()}
@@ -514,14 +624,17 @@ export function CaseWorkspace({
         </div>
       )}
 
-      {/* Tanı & Yönetim Modalı */}
-      <DiagnosisModal
-        isOpen={showDiagnosisModal}
-        onClose={() => setShowDiagnosisModal(false)}
-        onSubmit={onFinishCase}
-        isEvaluating={isEvaluating}
-        error={evaluationError}
-      />
+      {/* Tanı / Müdahale Özeti Modalı */}
+      {!isOralQuiz && (
+        <DiagnosisModal
+          caseMode={caseMode}
+          isOpen={showDiagnosisModal}
+          onClose={() => setShowDiagnosisModal(false)}
+          onSubmit={onFinishCase}
+          isEvaluating={isEvaluating}
+          error={evaluationError}
+        />
+      )}
     </div>
   );
 }

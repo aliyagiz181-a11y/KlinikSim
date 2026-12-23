@@ -1,20 +1,27 @@
 // src/components/SettingsView.tsx
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Bell,
+  BellOff,
   CheckCircle2,
+  Database,
   Eye,
   EyeOff,
   FolderOpen,
   KeyRound,
   Loader2,
+  RefreshCw,
   RotateCcw,
+  Send,
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
+import type { DepartmentModePreference } from '../types/case';
 import { db, saveSettings, type StoredSettings } from '../db/database';
 import { parseNoteFile, type ParsedNote } from '../parsers/noteParser';
 import {
@@ -23,21 +30,64 @@ import {
   testApiKey,
   type ApiKeyTestResult,
 } from '../ai/modelRouter';
+import {
+  clearCasePool,
+  fillCasePool,
+  type PoolFillProgress,
+} from '../ai/poolManager';
+import type { NotificationPermissionState } from '../platform/bridge';
+import { formatScheduleTime, generateRandomSchedule } from '../platform/scheduler';
 import { webBridge } from '../platform/webBridge';
 
 export interface SettingsViewProps {
   settings: StoredSettings;
   notes: ParsedNote[];
+  poolCount: number;
+  onPoolCountChange: (count: number) => void;
   onSettingsChange: (next: StoredSettings) => void;
   onNotesChange: () => Promise<void>;
+  onTestNotification?: () => void;
   onGoHome?: () => void;
 }
+
+const MODE_OPTIONS: readonly { value: DepartmentModePreference; label: string }[] = [
+  { value: 'auto', label: 'Otomatik' },
+  { value: 'diagnostic', label: 'Klinik Vaka' },
+  { value: 'procedural', label: 'Müdahale' },
+  { value: 'oral_quiz', label: 'Hoca Sözlüsü' },
+  { value: 'exclude', label: 'Hariç Tut' },
+];
+
+const PERMISSION_LABELS: Record<
+  NotificationPermissionState,
+  { text: string; classes: string }
+> = {
+  granted: {
+    text: 'İzin Verildi',
+    classes: 'border-emerald-800/60 bg-emerald-950/50 text-emerald-300',
+  },
+  denied: {
+    text: 'Reddedildi (Uygulama içi banner aktif)',
+    classes: 'border-rose-800/60 bg-rose-950/50 text-rose-300',
+  },
+  default: {
+    text: 'Henüz Sorulmadı',
+    classes: 'border-amber-800/60 bg-amber-950/50 text-amber-300',
+  },
+  unsupported: {
+    text: 'Tarayıcı Desteklemiyor (Banner aktif)',
+    classes: 'border-slate-700 bg-slate-800 text-slate-300',
+  },
+};
 
 export function SettingsView({
   settings,
   notes,
+  poolCount,
+  onPoolCountChange,
   onSettingsChange,
   onNotesChange,
+  onTestNotification,
   onGoHome,
 }: SettingsViewProps) {
   const [apiKeyInput, setApiKeyInput] = useState(settings.geminiApiKey);
@@ -51,7 +101,23 @@ export function SettingsView({
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [confirmClearNotes, setConfirmClearNotes] = useState(false);
 
-  const eligibleCount = useMemo(() => notes.filter((n) => n.isEligible).length, [notes]);
+  const [isFillingPool, setIsFillingPool] = useState(false);
+  const [poolProgress, setPoolProgress] = useState<PoolFillProgress | null>(null);
+  const [poolNotice, setPoolNotice] = useState<string | null>(null);
+  const poolAbortRef = useRef<AbortController | null>(null);
+
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() =>
+    webBridge.getNotificationPermission(),
+  );
+  const [notifNotice, setNotifNotice] = useState<string | null>(null);
+
+  const eligibleCount = useMemo(
+    () =>
+      notes.filter(
+        (n) => n.isEligible && settings.departmentModes[n.department] !== 'exclude',
+      ).length,
+    [notes, settings.departmentModes],
+  );
 
   const departmentStats = useMemo(() => {
     const counts = new Map<string, { total: number; eligible: number }>();
@@ -70,6 +136,11 @@ export function SettingsView({
     const missing = new Set(testResult.missingModels);
     return [...HOCA_ZINCIRI, ...HASTA_ZINCIRI].filter((m) => !missing.has(m));
   }, [testResult]);
+
+  const upcomingSchedule = useMemo(() => {
+    const now = Date.now();
+    return settings.scheduledTimestamps.filter((ts) => ts > now).sort((a, b) => a - b);
+  }, [settings.scheduledTimestamps]);
 
   const handleSaveApiKey = async (): Promise<void> => {
     setIsSavingKey(true);
@@ -148,9 +219,158 @@ export function SettingsView({
     setImportNotice('Tüm ders notları temizlendi.');
   };
 
+  const handleDepartmentModeChange = async (
+    department: string,
+    mode: DepartmentModePreference,
+  ): Promise<void> => {
+    const nextModes: Record<string, DepartmentModePreference> = {
+      ...settings.departmentModes,
+      [department]: mode,
+    };
+    const updated = await saveSettings({ departmentModes: nextModes });
+    onSettingsChange(updated);
+  };
+
   const handleEmergencyRatioChange = async (percent: number): Promise<void> => {
     const updated = await saveSettings({ emergencyRatio: percent / 100 });
     onSettingsChange(updated);
+  };
+
+  const handlePoolTargetChange = async (nextTarget: number): Promise<void> => {
+    const updated = await saveSettings({ poolTargetSize: nextTarget });
+    onSettingsChange(updated);
+  };
+
+  const handleFillPool = async (): Promise<void> => {
+    if (!isReady || isFillingPool) return;
+    setIsFillingPool(true);
+    setPoolProgress(null);
+    setPoolNotice(null);
+
+    const controller = new AbortController();
+    poolAbortRef.current = controller;
+
+    try {
+      const missing = Math.max(0, settings.poolTargetSize - poolCount);
+      if (missing === 0) {
+        setPoolNotice(`Havuz zaten hedef sayıya (${settings.poolTargetSize}) ulaşmış durumda.`);
+        return;
+      }
+
+      const result = await fillCasePool(
+        settings,
+        missing,
+        (progress) => setPoolProgress(progress),
+        controller.signal,
+      );
+      onPoolCountChange(result.poolCount);
+
+      if (controller.signal.aborted) {
+        setPoolNotice(
+          `Havuz doldurma iptal edildi. ${result.generated} yeni vaka havuza eklendi (toplam: ${result.poolCount}).`,
+        );
+      } else if (result.failed > 0) {
+        setPoolNotice(
+          `${result.generated} vaka üretildi, ${result.failed} vaka hata nedeniyle atlandı. ${result.errors[0] ?? ''}`,
+        );
+      } else {
+        setPoolNotice(
+          `${result.generated} yeni vaka havuza eklendi. Toplam hazır vaka: ${result.poolCount}.`,
+        );
+      }
+    } finally {
+      poolAbortRef.current = null;
+      setIsFillingPool(false);
+      setPoolProgress(null);
+    }
+  };
+
+  const handleCancelPoolFill = (): void => {
+    poolAbortRef.current?.abort();
+  };
+
+  const handleClearPool = async (): Promise<void> => {
+    const removed = await clearCasePool();
+    onPoolCountChange(0);
+    setPoolNotice(
+      removed > 0
+        ? `Havuzdaki ${removed} hazır vaka temizlendi (geçmiş oturumlar korundu).`
+        : 'Havuz zaten boş.',
+    );
+  };
+
+  const handleToggleNotifications = async (enabled: boolean): Promise<void> => {
+    setNotifNotice(null);
+    let nextSchedule = settings.scheduledTimestamps;
+    if (enabled) {
+      const now = Date.now();
+      const hasFuture = nextSchedule.some((ts) => ts > now);
+      if (!hasFuture) {
+        nextSchedule = generateRandomSchedule(
+          settings.activeHoursStart,
+          settings.activeHoursEnd,
+          settings.dailyCaseTarget,
+          now,
+        );
+      }
+    }
+    const updated = await saveSettings({
+      notificationsEnabled: enabled,
+      scheduledTimestamps: nextSchedule,
+    });
+    onSettingsChange(updated);
+  };
+
+  const handleRequestPermission = async (): Promise<void> => {
+    const result = await webBridge.requestNotificationPermission();
+    setNotifPermission(result);
+    if (result === 'granted') {
+      setNotifNotice('Tarayıcı bildirim izni onaylandı.');
+    } else if (result === 'denied') {
+      setNotifNotice(
+        'Tarayıcı bildirimi engellendi. Sekme açıkken uygulama içi bildirim bannerı yine de çalışacaktır.',
+      );
+    }
+  };
+
+  const handleScheduleParamsChange = async (patch: {
+    activeHoursStart?: string;
+    activeHoursEnd?: string;
+    dailyCaseTarget?: number;
+  }): Promise<void> => {
+    const nextStart = patch.activeHoursStart ?? settings.activeHoursStart;
+    const nextEnd = patch.activeHoursEnd ?? settings.activeHoursEnd;
+    const nextTarget = patch.dailyCaseTarget ?? settings.dailyCaseTarget;
+
+    const nextSchedule = settings.notificationsEnabled
+      ? generateRandomSchedule(nextStart, nextEnd, nextTarget)
+      : settings.scheduledTimestamps;
+
+    const updated = await saveSettings({
+      ...patch,
+      scheduledTimestamps: nextSchedule,
+    });
+    onSettingsChange(updated);
+  };
+
+  const handleRegenerateSchedule = async (): Promise<void> => {
+    const nextSchedule = generateRandomSchedule(
+      settings.activeHoursStart,
+      settings.activeHoursEnd,
+      settings.dailyCaseTarget,
+    );
+    const updated = await saveSettings({ scheduledTimestamps: nextSchedule });
+    onSettingsChange(updated);
+    setNotifNotice(`${nextSchedule.length} rastgele bildirim zamanı yeniden planlandı.`);
+  };
+
+  const handleSendTestNotification = (): void => {
+    webBridge.sendNotification(
+      'Yeni Hasta Geldi! (Test)',
+      'Bildirim sistemi sorunsuz çalışıyor. Tıklayarak vakayı başlatabilirsin.',
+    );
+    onTestNotification?.();
+    setNotifNotice('Test bildirimi gönderildi.');
   };
 
   const moveChainItem = async (
@@ -186,6 +406,7 @@ export function SettingsView({
 
   const isReady = settings.geminiApiKey.trim().length > 0 && eligibleCount > 0;
   const emergencyPercent = Math.round(settings.emergencyRatio * 100);
+  const permBadge = PERMISSION_LABELS[notifPermission];
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-12">
@@ -193,7 +414,7 @@ export function SettingsView({
         <div>
           <h1 className="text-2xl font-semibold text-slate-100">Ayarlar</h1>
           <p className="mt-1 text-sm text-slate-400">
-            API anahtarını, ders notu klasörünü ve simülasyon tercihlerini yapılandır.
+            API anahtarını, ders notu klasörünü, vaka havuzunu ve bildirimleri yapılandır.
           </p>
         </div>
         {isReady && onGoHome && (
@@ -210,7 +431,7 @@ export function SettingsView({
       {/* 1. Gemini API Anahtarı */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex items-center gap-2.5 text-slate-100">
-          <KeyRound className="h-5 w-5 text-sky-400" />
+          <KeyRound className="h-5 w-5 text-sky-400"/>
           <h2 className="text-base font-semibold">Gemini API Anahtarı (BYOK)</h2>
         </div>
         <p className="mt-1.5 text-sm text-slate-400">
@@ -236,7 +457,7 @@ export function SettingsView({
               aria-label={showKey ? 'Anahtarı gizle' : 'Anahtarı göster'}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-200"
             >
-              {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showKey ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
             </button>
           </div>
 
@@ -255,7 +476,7 @@ export function SettingsView({
               disabled={isTestingKey || !apiKeyInput.trim()}
               className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
             >
-              {isTestingKey && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isTestingKey && <Loader2 className="h-4 w-4 animate-spin"/>}
               Bağlantıyı Test Et
             </button>
           </div>
@@ -275,9 +496,9 @@ export function SettingsView({
           >
             <div className="flex items-center gap-2 font-medium">
               {testResult.ok ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-400"/>
               ) : (
-                <AlertCircle className="h-4 w-4 text-rose-400" />
+                <AlertCircle className="h-4 w-4 text-rose-400"/>
               )}
               <span>{testResult.message}</span>
             </div>
@@ -331,7 +552,7 @@ export function SettingsView({
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <FolderOpen className="h-5 w-5 text-emerald-400" />
+            <FolderOpen className="h-5 w-5 text-emerald-400"/>
             <h2 className="text-base font-semibold">Ders Notları Klasörü (.md)</h2>
           </div>
 
@@ -343,9 +564,9 @@ export function SettingsView({
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
             >
               {isImporting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin"/>
               ) : (
-                <FolderOpen className="h-4 w-4" />
+                <FolderOpen className="h-4 w-4"/>
               )}
               Not Klasörü Yükle (.md)
             </button>
@@ -361,7 +582,7 @@ export function SettingsView({
                     : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-700 hover:text-rose-300'
                 }`}
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-4 w-4"/>
                 {confirmClearNotes ? 'Emin misin? Tıkla ve Sil' : 'Notları Temizle'}
               </button>
             )}
@@ -384,7 +605,7 @@ export function SettingsView({
             <p className="mt-1 text-2xl font-semibold text-slate-100">{notes.length}</p>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-            <p className="text-xs text-slate-400">Vaka Üretimine Uygun</p>
+            <p className="text-xs text-slate-400">Aktif Uygun Not</p>
             <p className="mt-1 text-2xl font-semibold text-emerald-400">{eligibleCount}</p>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
@@ -396,30 +617,315 @@ export function SettingsView({
         {departmentStats.length > 0 && (
           <div className="mt-4">
             <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
-              Branş Dağılımı
+              Branş Dağılımı &amp; Vaka Modu Tercihi
             </p>
-            <div className="flex flex-wrap gap-2">
-              {departmentStats.map(([dept, stat]) => (
-                <span
-                  key={dept}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 py-1 text-xs text-slate-200"
-                >
-                  <span className="font-medium">{dept}</span>
-                  <span className="text-slate-400">
-                    {stat.eligible}/{stat.total}
-                  </span>
-                </span>
-              ))}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {departmentStats.map(([dept, stat]) => {
+                const currentMode: DepartmentModePreference =
+                  settings.departmentModes[dept] ?? 'auto';
+                const isExcluded = currentMode === 'exclude';
+                return (
+                  <div
+                    key={dept}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                      isExcluded
+                        ? 'border-slate-800/70 bg-slate-950/40 text-slate-500'
+                        : 'border-slate-700/80 bg-slate-800/60 text-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className={`block truncate font-medium ${isExcluded ? 'line-through' : ''}`}>
+                        {dept}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {stat.eligible}/{stat.total} uygun not
+                      </span>
+                    </div>
+                    <select
+                      aria-label={`${dept} vaka modu`}
+                      value={currentMode}
+                      onChange={(e) =>
+                        void handleDepartmentModeChange(
+                          dept,
+                          e.target.value as DepartmentModePreference,
+                        )
+                      }
+                      className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none"
+                    >
+                      {MODE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
       </section>
 
-      {/* 3. Acil Gizli Vaka Oranı */}
+      {/* 3. Vaka Havuzu */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-slate-100">
+            <Database className="h-5 w-5 text-sky-400"/>
+            <h2 className="text-base font-semibold">Vaka Havuzu (Anında Başlatma)</h2>
+          </div>
+          <span className="rounded-lg border border-sky-800/60 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300">
+            Hazır: {poolCount} / {settings.poolTargetSize}
+          </span>
+        </div>
+
+        <p className="mt-1.5 text-sm text-slate-400">
+          Önceden üretilen vakalar yerel havuzda bekler; bildirim geldiğinde veya ana ekrandan tek tıkla beklemeden açılır.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-1 items-center gap-3 min-w-[220px]">
+            <label htmlFor="pool-target-slider" className="text-xs font-medium text-slate-300 whitespace-nowrap">
+              Hedef Havuz: <strong className="text-sky-300">{settings.poolTargetSize}</strong>
+            </label>
+            <input
+              id="pool-target-slider"
+              type="range"
+              min={1}
+              max={10}
+              step={1}
+              value={settings.poolTargetSize}
+              disabled={isFillingPool}
+              onChange={(e) => void handlePoolTargetChange(Number(e.target.value))}
+              className="h-2 flex-1 cursor-pointer appearance-none rounded-lg bg-slate-800 accent-sky-500 disabled:opacity-50"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isFillingPool ? (
+              <button
+                type="button"
+                onClick={handleCancelPoolFill}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-700 bg-rose-950/60 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
+              >
+                <X className="h-3.5 w-3.5"/>
+                Durdur
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleFillPool()}
+                disabled={!isReady}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-40"
+              >
+                <RefreshCw className="h-3.5 w-3.5"/>
+                Havuzu Doldur
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleClearPool()}
+              disabled={isFillingPool || poolCount === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-rose-700 hover:text-rose-300 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5"/>
+              Havuzu Temizle
+            </button>
+          </div>
+        </div>
+
+        {isFillingPool && poolProgress && (
+          <div className="mt-4 rounded-xl border border-sky-800/60 bg-sky-950/30 p-3.5 text-xs text-sky-200">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400"/>
+                {poolProgress.currentNoteTitle
+                  ? `Üretiliyor: ${poolProgress.currentNoteTitle}`
+                  : 'Havuz dolduruluyor...'}
+              </span>
+              <span className="font-mono text-sky-300">
+                {poolProgress.completed}/{poolProgress.total}
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full bg-sky-500 transition-all"
+                style={{
+                  width: `${Math.round(
+                    (poolProgress.completed / Math.max(1, poolProgress.total)) * 100,
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {poolNotice && (
+          <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-xs text-slate-200">
+            {poolNotice}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Rastgele Vaka Bildirimleri */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-slate-100">
+            {settings.notificationsEnabled ? (
+              <Bell className="h-5 w-5 text-emerald-400"/>
+            ) : (
+              <BellOff className="h-5 w-5 text-slate-400"/>
+            )}
+            <h2 className="text-base font-semibold">Rastgele Vaka Bildirimleri</h2>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.notificationsEnabled}
+            onClick={() => void handleToggleNotifications(!settings.notificationsEnabled)}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+              settings.notificationsEnabled ? 'bg-emerald-600' : 'bg-slate-700'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
+                settings.notificationsEnabled ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        <p className="mt-1.5 text-sm text-slate-400">
+          Belirlediğin aktif saat aralığında, birbirine en az 60 dakika mesafeyle rastgele &ldquo;Yeni Hasta Geldi!&rdquo; bildirimleri planlanır.
+        </p>
+
+        {/* Tarayıcı İzin Durumu */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Tarayıcı İzni:</span>
+            <span className={`rounded-md border px-2 py-0.5 font-medium ${permBadge.classes}`}>
+              {permBadge.text}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={() => void handleRequestPermission()}
+                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500"
+              >
+                İzin İste
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSendTestNotification}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <Send className="h-3.5 w-3.5"/>
+              Test Bildirimi Gönder
+            </button>
+          </div>
+        </div>
+
+        {/* Saat Aralığı & Günlük Hedef */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <label htmlFor="active-start" className="block text-xs text-slate-400">
+              Aktif Başlangıç
+            </label>
+            <input
+              id="active-start"
+              type="time"
+              value={settings.activeHoursStart}
+              onChange={(e) =>
+                void handleScheduleParamsChange({ activeHoursStart: e.target.value })
+              }
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <label htmlFor="active-end" className="block text-xs text-slate-400">
+              Aktif Bitiş
+            </label>
+            <input
+              id="active-end"
+              type="time"
+              value={settings.activeHoursEnd}
+              onChange={(e) =>
+                void handleScheduleParamsChange({ activeHoursEnd: e.target.value })
+              }
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <label htmlFor="daily-target" className="block text-xs text-slate-400">
+              Günlük Hedef Vaka (1–5)
+            </label>
+            <select
+              id="daily-target"
+              value={settings.dailyCaseTarget}
+              onChange={(e) =>
+                void handleScheduleParamsChange({ dailyCaseTarget: Number(e.target.value) })
+              }
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  Günde {n} vaka
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Planlı Bildirim Listesi */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-medium text-slate-400">Sıradaki Bildirimler:</span>
+            {upcomingSchedule.length > 0 ? (
+              upcomingSchedule.map((ts) => (
+                <span
+                  key={ts}
+                  className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs font-mono text-sky-300"
+                >
+                  {formatScheduleTime(ts)}
+                </span>
+              ))
+            ) : (
+              <span className="text-xs text-slate-500">
+                {settings.notificationsEnabled
+                  ? 'Henüz planlı zaman yok.'
+                  : 'Bildirimler kapalı.'}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleRegenerateSchedule()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+          >
+            <RefreshCw className="h-3.5 w-3.5"/>
+            Planı Yenile
+          </button>
+        </div>
+
+        {notifNotice && (
+          <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2 text-xs text-slate-200">
+            {notifNotice}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Acil Gizli Vaka Oranı */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <ShieldAlert className="h-5 w-5 text-rose-400" />
+            <ShieldAlert className="h-5 w-5 text-rose-400"/>
             <h2 className="text-base font-semibold">Acil Gizli Vaka Oranı</h2>
           </div>
           <span className="rounded-lg border border-rose-800/60 bg-rose-950/50 px-2.5 py-1 text-sm font-semibold text-rose-300">
@@ -446,11 +952,11 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* 4. Model Zincirleri */}
+      {/* 6. Model Zincirleri */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <Sparkles className="h-5 w-5 text-amber-400" />
+            <Sparkles className="h-5 w-5 text-amber-400"/>
             <h2 className="text-base font-semibold">Otomatik Yedekleme (Fallback) Model Zincirleri</h2>
           </div>
           <button
@@ -458,7 +964,7 @@ export function SettingsView({
             onClick={() => void resetChains()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-slate-100"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5"/>
             Varsayılana Sıfırla
           </button>
         </div>
@@ -493,7 +999,7 @@ export function SettingsView({
                       aria-label="Yukarı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowUp className="h-3.5 w-3.5" />
+                      <ArrowUp className="h-3.5 w-3.5"/>
                     </button>
                     <button
                       type="button"
@@ -502,7 +1008,7 @@ export function SettingsView({
                       aria-label="Aşağı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowDown className="h-3.5 w-3.5" />
+                      <ArrowDown className="h-3.5 w-3.5"/>
                     </button>
                   </div>
                 </li>
@@ -535,7 +1041,7 @@ export function SettingsView({
                       aria-label="Yukarı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowUp className="h-3.5 w-3.5" />
+                      <ArrowUp className="h-3.5 w-3.5"/>
                     </button>
                     <button
                       type="button"
@@ -544,7 +1050,7 @@ export function SettingsView({
                       aria-label="Aşağı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowDown className="h-3.5 w-3.5" />
+                      <ArrowDown className="h-3.5 w-3.5"/>
                     </button>
                   </div>
                 </li>

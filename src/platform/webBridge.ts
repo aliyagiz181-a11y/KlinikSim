@@ -1,8 +1,10 @@
 // src/platform/webBridge.ts
 import type {
+  NotificationCallbacks,
   NotificationPermissionState,
   PickedMarkdownFile,
   PlatformBridge,
+  ScheduledNotificationPayload,
 } from './bridge';
 
 interface FileSystemFileHandleLike {
@@ -20,6 +22,13 @@ interface FileSystemDirectoryHandleLike {
 interface WindowWithDirectoryPicker extends Window {
   showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandleLike>;
 }
+
+const POLL_INTERVAL_MS = 30_000;
+const STALE_THRESHOLD_MS = 15 * 60 * 1000;
+
+let pollTimerId: number | null = null;
+let pendingTimestamps: number[] = [];
+let activeCallbacks: NotificationCallbacks | undefined;
 
 const isMarkdownFile = (name: string): boolean => name.toLowerCase().endsWith('.md');
 
@@ -156,6 +165,13 @@ async function pickMarkdownFolder(): Promise<PickedMarkdownFile[]> {
   return pickViaHiddenInput();
 }
 
+function getNotificationPermission(): NotificationPermissionState {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  return Notification.permission;
+}
+
 async function requestNotificationPermission(): Promise<NotificationPermissionState> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
@@ -165,14 +181,90 @@ async function requestNotificationPermission(): Promise<NotificationPermissionSt
   return permission;
 }
 
-function sendNotification(title: string, body: string): void {
+function sendNotification(title: string, body: string, onClick?: () => void): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
-  new Notification(title, { body });
+  const notification = new Notification(title, { body });
+  notification.onclick = () => {
+    window.focus();
+    onClick?.();
+    notification.close();
+  };
+}
+
+function cancelScheduledNotifications(): void {
+  if (pollTimerId !== null && typeof window !== 'undefined') {
+    window.clearInterval(pollTimerId);
+  }
+  pollTimerId = null;
+  pendingTimestamps = [];
+  activeCallbacks = undefined;
+}
+
+function checkDueNotifications(): void {
+  if (pendingTimestamps.length === 0) {
+    cancelScheduledNotifications();
+    return;
+  }
+
+  const now = Date.now();
+  const due: number[] = [];
+  const upcoming: number[] = [];
+
+  for (const ts of pendingTimestamps) {
+    if (ts <= now) {
+      // Çok eski (kapalı sekmeden kalma) kayıtları sessizce düşür.
+      if (now - ts <= STALE_THRESHOLD_MS) {
+        due.push(ts);
+      }
+    } else {
+      upcoming.push(ts);
+    }
+  }
+
+  pendingTimestamps = upcoming;
+
+  for (const ts of due) {
+    const payload: ScheduledNotificationPayload = {
+      timestamp: ts,
+      title: 'Yeni Hasta Geldi!',
+      body: 'Muayene odasında seni bekleyen yeni bir klinik vaka var.',
+    };
+    activeCallbacks?.onTrigger?.(payload);
+    sendNotification(payload.title, payload.body, () => {
+      activeCallbacks?.onClick?.(payload);
+    });
+  }
+
+  if (pendingTimestamps.length === 0) {
+    cancelScheduledNotifications();
+  }
+}
+
+function scheduleNotifications(
+  timestamps: number[],
+  callbacks?: NotificationCallbacks,
+): void {
+  cancelScheduledNotifications();
+  if (typeof window === 'undefined') return;
+
+  const now = Date.now();
+  const uniqueFuture = Array.from(
+    new Set(timestamps.filter((ts) => Number.isFinite(ts) && ts > now - STALE_THRESHOLD_MS)),
+  ).sort((a, b) => a - b);
+
+  if (uniqueFuture.length === 0) return;
+
+  pendingTimestamps = uniqueFuture;
+  activeCallbacks = callbacks;
+  pollTimerId = window.setInterval(checkDueNotifications, POLL_INTERVAL_MS);
 }
 
 export const webBridge: PlatformBridge = {
   pickMarkdownFolder,
+  getNotificationPermission,
   requestNotificationPermission,
   sendNotification,
+  scheduleNotifications,
+  cancelScheduledNotifications,
 };
