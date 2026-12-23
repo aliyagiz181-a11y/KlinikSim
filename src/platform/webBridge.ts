@@ -1,0 +1,178 @@
+// src/platform/webBridge.ts
+import type {
+  NotificationPermissionState,
+  PickedMarkdownFile,
+  PlatformBridge,
+} from './bridge';
+
+interface FileSystemFileHandleLike {
+  readonly kind: 'file';
+  readonly name: string;
+  getFile(): Promise<File>;
+}
+
+interface FileSystemDirectoryHandleLike {
+  readonly kind: 'directory';
+  readonly name: string;
+  values(): AsyncIterableIterator<FileSystemFileHandleLike | FileSystemDirectoryHandleLike>;
+}
+
+interface WindowWithDirectoryPicker extends Window {
+  showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandleLike>;
+}
+
+const isMarkdownFile = (name: string): boolean => name.toLowerCase().endsWith('.md');
+
+const isHiddenSegment = (segment: string): boolean => segment.startsWith('.');
+
+async function collectFromDirectoryHandle(
+  dirHandle: FileSystemDirectoryHandleLike,
+  prefix = '',
+): Promise<PickedMarkdownFile[]> {
+  const results: PickedMarkdownFile[] = [];
+
+  for await (const entry of dirHandle.values()) {
+    if (isHiddenSegment(entry.name)) continue;
+
+    const currentPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+    if (entry.kind === 'directory') {
+      const nested = await collectFromDirectoryHandle(entry, currentPath);
+      results.push(...nested);
+    } else if (entry.kind === 'file' && isMarkdownFile(entry.name)) {
+      const file = await entry.getFile();
+      const content = await file.text();
+      results.push({
+        fileName: entry.name,
+        relativePath: currentPath,
+        content,
+        updatedAt: file.lastModified,
+      });
+    }
+  }
+
+  return results;
+}
+
+function stripRootFolder(webkitRelativePath: string, fallbackName: string): string {
+  const normalized = webkitRelativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normalized) return fallbackName;
+  const parts = normalized.split('/').filter(Boolean);
+  if (parts.length <= 1) return parts[0] ?? fallbackName;
+  return parts.slice(1).join('/');
+}
+
+function pickViaHiddenInput(): Promise<PickedMarkdownFile[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = '.md,text/markdown';
+    input.setAttribute('webkitdirectory', '');
+    input.setAttribute('directory', '');
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    input.style.top = '-9999px';
+    input.style.opacity = '0';
+
+    let settled = false;
+
+    const cleanup = (): void => {
+      window.removeEventListener('focus', handleWindowFocus);
+      if (input.parentNode) input.parentNode.removeChild(input);
+    };
+
+    const finish = (files: PickedMarkdownFile[]): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(files);
+    };
+
+    const handleChange = async (): Promise<void> => {
+      const fileList = input.files;
+      if (!fileList || fileList.length === 0) {
+        finish([]);
+        return;
+      }
+
+      const picked: PickedMarkdownFile[] = [];
+      for (const file of Array.from(fileList)) {
+        if (!isMarkdownFile(file.name)) continue;
+        const relPath = stripRootFolder(file.webkitRelativePath, file.name);
+        if (relPath.split('/').some(isHiddenSegment)) continue;
+
+        const content = await file.text();
+        picked.push({
+          fileName: file.name,
+          relativePath: relPath,
+          content,
+          updatedAt: file.lastModified,
+        });
+      }
+
+      finish(picked);
+    };
+
+    const handleCancel = (): void => {
+      finish([]);
+    };
+
+    const handleWindowFocus = (): void => {
+      window.setTimeout(() => {
+        if (!settled && (!input.files || input.files.length === 0)) {
+          finish([]);
+        }
+      }, 400);
+    };
+
+    input.addEventListener('change', () => {
+      void handleChange();
+    });
+    input.addEventListener('cancel', handleCancel);
+    window.addEventListener('focus', handleWindowFocus);
+
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+async function pickMarkdownFolder(): Promise<PickedMarkdownFile[]> {
+  const win = window as WindowWithDirectoryPicker;
+
+  if (typeof win.showDirectoryPicker === 'function') {
+    try {
+      const dirHandle = await win.showDirectoryPicker({ mode: 'read' });
+      return await collectFromDirectoryHandle(dirHandle);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return [];
+      }
+      // Bazı tarayıcı/iframe kısıtlamalarında klasik klasör seçiciye düş.
+      return pickViaHiddenInput();
+    }
+  }
+
+  return pickViaHiddenInput();
+}
+
+async function requestNotificationPermission(): Promise<NotificationPermissionState> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  if (Notification.permission === 'granted') return 'granted';
+  const permission = await Notification.requestPermission();
+  return permission;
+}
+
+function sendNotification(title: string, body: string): void {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  new Notification(title, { body });
+}
+
+export const webBridge: PlatformBridge = {
+  pickMarkdownFolder,
+  requestNotificationPermission,
+  sendNotification,
+};
