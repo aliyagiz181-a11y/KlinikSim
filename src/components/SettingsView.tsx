@@ -1,5 +1,5 @@
 // src/components/SettingsView.tsx
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -13,6 +13,7 @@ import {
   FolderOpen,
   KeyRound,
   Loader2,
+  Monitor,
   RefreshCw,
   RotateCcw,
   Send,
@@ -37,7 +38,7 @@ import {
 } from '../ai/poolManager';
 import type { NotificationPermissionState } from '../platform/bridge';
 import { formatScheduleTime, generateRandomSchedule } from '../platform/scheduler';
-import { webBridge } from '../platform/webBridge';
+import { platformBridge } from '../platform';
 
 export interface SettingsViewProps {
   settings: StoredSettings;
@@ -90,6 +91,8 @@ export function SettingsView({
   onTestNotification,
   onGoHome,
 }: SettingsViewProps) {
+  const isDesktop = Boolean(platformBridge.isDesktop);
+
   const [apiKeyInput, setApiKeyInput] = useState(settings.geminiApiKey);
   const [showKey, setShowKey] = useState(false);
   const [isSavingKey, setIsSavingKey] = useState(false);
@@ -107,9 +110,23 @@ export function SettingsView({
   const poolAbortRef = useRef<AbortController | null>(null);
 
   const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() =>
-    webBridge.getNotificationPermission(),
+    platformBridge.getNotificationPermission(),
   );
   const [notifNotice, setNotifNotice] = useState<string | null>(null);
+
+  const [autoLaunch, setAutoLaunch] = useState(false);
+  const [isUpdatingAutoLaunch, setIsUpdatingAutoLaunch] = useState(false);
+
+  useEffect(() => {
+    if (!isDesktop || !platformBridge.getAutoLaunch) return;
+    let active = true;
+    void platformBridge.getAutoLaunch().then((enabled) => {
+      if (active) setAutoLaunch(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isDesktop]);
 
   const eligibleCount = useMemo(
     () =>
@@ -154,6 +171,10 @@ export function SettingsView({
     }
   };
 
+  const handleSaveApiKeyWrapper = async (): Promise<void> => {
+    await handleSaveApiKey();
+  };
+
   const handleTestApiKey = async (): Promise<void> => {
     setIsTestingKey(true);
     setTestResult(null);
@@ -175,7 +196,7 @@ export function SettingsView({
     setImportNotice(null);
     setConfirmClearNotes(false);
     try {
-      const files = await webBridge.pickMarkdownFolder();
+      const files = await platformBridge.pickMarkdownFolder();
       if (files.length === 0) {
         setImportNotice('Klasör seçimi iptal edildi veya içinde .md dosyası bulunamadı.');
         return;
@@ -321,8 +342,19 @@ export function SettingsView({
     onSettingsChange(updated);
   };
 
+  const handleToggleAutoLaunch = async (enabled: boolean): Promise<void> => {
+    if (!platformBridge.setAutoLaunch || isUpdatingAutoLaunch) return;
+    setIsUpdatingAutoLaunch(true);
+    try {
+      await platformBridge.setAutoLaunch(enabled);
+      setAutoLaunch(enabled);
+    } finally {
+      setIsUpdatingAutoLaunch(false);
+    }
+  };
+
   const handleRequestPermission = async (): Promise<void> => {
-    const result = await webBridge.requestNotificationPermission();
+    const result = await platformBridge.requestNotificationPermission();
     setNotifPermission(result);
     if (result === 'granted') {
       setNotifNotice('Tarayıcı bildirim izni onaylandı.');
@@ -365,7 +397,7 @@ export function SettingsView({
   };
 
   const handleSendTestNotification = (): void => {
-    webBridge.sendNotification(
+    platformBridge.sendNotification(
       'Yeni Hasta Geldi! (Test)',
       'Bildirim sistemi sorunsuz çalışıyor. Tıklayarak vakayı başlatabilirsin.',
     );
@@ -431,7 +463,7 @@ export function SettingsView({
       {/* 1. Gemini API Anahtarı */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex items-center gap-2.5 text-slate-100">
-          <KeyRound className="h-5 w-5 text-sky-400"/>
+          <KeyRound className="h-5 w-5 text-sky-400" />
           <h2 className="text-base font-semibold">Gemini API Anahtarı (BYOK)</h2>
         </div>
         <p className="mt-1.5 text-sm text-slate-400">
@@ -457,14 +489,14 @@ export function SettingsView({
               aria-label={showKey ? 'Anahtarı gizle' : 'Anahtarı göster'}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-200"
             >
-              {showKey ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
+              {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
 
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => void handleSaveApiKey()}
+              onClick={() => void handleSaveApiKeyWrapper()}
               disabled={isSavingKey}
               className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-100 transition hover:bg-slate-700 disabled:opacity-50"
             >
@@ -476,7 +508,7 @@ export function SettingsView({
               disabled={isTestingKey || !apiKeyInput.trim()}
               className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
             >
-              {isTestingKey && <Loader2 className="h-4 w-4 animate-spin"/>}
+              {isTestingKey && <Loader2 className="h-4 w-4 animate-spin" />}
               Bağlantıyı Test Et
             </button>
           </div>
@@ -496,9 +528,9 @@ export function SettingsView({
           >
             <div className="flex items-center gap-2 font-medium">
               {testResult.ok ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400"/>
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
               ) : (
-                <AlertCircle className="h-4 w-4 text-rose-400"/>
+                <AlertCircle className="h-4 w-4 text-rose-400" />
               )}
               <span>{testResult.message}</span>
             </div>
@@ -552,7 +584,7 @@ export function SettingsView({
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <FolderOpen className="h-5 w-5 text-emerald-400"/>
+            <FolderOpen className="h-5 w-5 text-emerald-400" />
             <h2 className="text-base font-semibold">Ders Notları Klasörü (.md)</h2>
           </div>
 
@@ -564,9 +596,9 @@ export function SettingsView({
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
             >
               {isImporting ? (
-                <Loader2 className="h-4 w-4 animate-spin"/>
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <FolderOpen className="h-4 w-4"/>
+                <FolderOpen className="h-4 w-4" />
               )}
               Not Klasörü Yükle (.md)
             </button>
@@ -582,7 +614,7 @@ export function SettingsView({
                     : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-700 hover:text-rose-300'
                 }`}
               >
-                <Trash2 className="h-4 w-4"/>
+                <Trash2 className="h-4 w-4" />
                 {confirmClearNotes ? 'Emin misin? Tıkla ve Sil' : 'Notları Temizle'}
               </button>
             )}
@@ -670,7 +702,7 @@ export function SettingsView({
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <Database className="h-5 w-5 text-sky-400"/>
+            <Database className="h-5 w-5 text-sky-400" />
             <h2 className="text-base font-semibold">Vaka Havuzu (Anında Başlatma)</h2>
           </div>
           <span className="rounded-lg border border-sky-800/60 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300">
@@ -707,7 +739,7 @@ export function SettingsView({
                 onClick={handleCancelPoolFill}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-rose-700 bg-rose-950/60 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
               >
-                <X className="h-3.5 w-3.5"/>
+                <X className="h-3.5 w-3.5" />
                 Durdur
               </button>
             ) : (
@@ -717,7 +749,7 @@ export function SettingsView({
                 disabled={!isReady}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-40"
               >
-                <RefreshCw className="h-3.5 w-3.5"/>
+                <RefreshCw className="h-3.5 w-3.5" />
                 Havuzu Doldur
               </button>
             )}
@@ -728,7 +760,7 @@ export function SettingsView({
               disabled={isFillingPool || poolCount === 0}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-rose-700 hover:text-rose-300 disabled:opacity-40"
             >
-              <Trash2 className="h-3.5 w-3.5"/>
+              <Trash2 className="h-3.5 w-3.5" />
               Havuzu Temizle
             </button>
           </div>
@@ -738,7 +770,7 @@ export function SettingsView({
           <div className="mt-4 rounded-xl border border-sky-800/60 bg-sky-950/30 p-3.5 text-xs text-sky-200">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 font-medium">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400"/>
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
                 {poolProgress.currentNoteTitle
                   ? `Üretiliyor: ${poolProgress.currentNoteTitle}`
                   : 'Havuz dolduruluyor...'}
@@ -772,9 +804,9 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
             {settings.notificationsEnabled ? (
-              <Bell className="h-5 w-5 text-emerald-400"/>
+              <Bell className="h-5 w-5 text-emerald-400" />
             ) : (
-              <BellOff className="h-5 w-5 text-slate-400"/>
+              <BellOff className="h-5 w-5 text-slate-400" />
             )}
             <h2 className="text-base font-semibold">Rastgele Vaka Bildirimleri</h2>
           </div>
@@ -800,16 +832,26 @@ export function SettingsView({
           Belirlediğin aktif saat aralığında, birbirine en az 60 dakika mesafeyle rastgele &ldquo;Yeni Hasta Geldi!&rdquo; bildirimleri planlanır.
         </p>
 
-        {/* Tarayıcı İzin Durumu */}
+        {/* Platform İzin / Masaüstü Bildirim Durumu */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-400">Tarayıcı İzni:</span>
-            <span className={`rounded-md border px-2 py-0.5 font-medium ${permBadge.classes}`}>
-              {permBadge.text}
-            </span>
-          </div>
+          {isDesktop ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Monitor className="h-4 w-4 text-emerald-400" />
+              <span className="rounded-md border border-emerald-800/60 bg-emerald-950/50 px-2.5 py-0.5 font-medium text-emerald-300">
+                Windows masaüstü bildirimleri ve sistem tepsisi aktif
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-400">Tarayıcı İzni:</span>
+              <span className={`rounded-md border px-2 py-0.5 font-medium ${permBadge.classes}`}>
+                {permBadge.text}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
-            {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+            {!isDesktop && notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
               <button
                 type="button"
                 onClick={() => void handleRequestPermission()}
@@ -823,11 +865,39 @@ export function SettingsView({
               onClick={handleSendTestNotification}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
             >
-              <Send className="h-3.5 w-3.5"/>
+              <Send className="h-3.5 w-3.5" />
               Test Bildirimi Gönder
             </button>
           </div>
         </div>
+
+        {/* Yalnızca Masaüstünde: Windows Açılışında Başlat */}
+        {isDesktop && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
+            <div>
+              <p className="text-sm font-medium text-slate-100">Windows Açılışında Başlat</p>
+              <p className="text-xs text-slate-400">
+                Bilgisayar açıldığında uygulama arka planda otomatik başlar ve planlı bildirimleri takip eder.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoLaunch}
+              disabled={isUpdatingAutoLaunch}
+              onClick={() => void handleToggleAutoLaunch(!autoLaunch)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:opacity-50 ${
+                autoLaunch ? 'bg-sky-600' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
+                  autoLaunch ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        )}
 
         {/* Saat Aralığı & Günlük Hedef */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -909,7 +979,7 @@ export function SettingsView({
             onClick={() => void handleRegenerateSchedule()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
           >
-            <RefreshCw className="h-3.5 w-3.5"/>
+            <RefreshCw className="h-3.5 w-3.5" />
             Planı Yenile
           </button>
         </div>
@@ -925,7 +995,7 @@ export function SettingsView({
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <ShieldAlert className="h-5 w-5 text-rose-400"/>
+            <ShieldAlert className="h-5 w-5 text-rose-400" />
             <h2 className="text-base font-semibold">Acil Gizli Vaka Oranı</h2>
           </div>
           <span className="rounded-lg border border-rose-800/60 bg-rose-950/50 px-2.5 py-1 text-sm font-semibold text-rose-300">
@@ -956,7 +1026,7 @@ export function SettingsView({
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
-            <Sparkles className="h-5 w-5 text-amber-400"/>
+            <Sparkles className="h-5 w-5 text-amber-400" />
             <h2 className="text-base font-semibold">Otomatik Yedekleme (Fallback) Model Zincirleri</h2>
           </div>
           <button
@@ -964,7 +1034,7 @@ export function SettingsView({
             onClick={() => void resetChains()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-slate-100"
           >
-            <RotateCcw className="h-3.5 w-3.5"/>
+            <RotateCcw className="h-3.5 w-3.5" />
             Varsayılana Sıfırla
           </button>
         </div>
@@ -999,7 +1069,7 @@ export function SettingsView({
                       aria-label="Yukarı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowUp className="h-3.5 w-3.5"/>
+                      <ArrowUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -1008,7 +1078,7 @@ export function SettingsView({
                       aria-label="Aşağı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowDown className="h-3.5 w-3.5"/>
+                      <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </li>
@@ -1041,7 +1111,7 @@ export function SettingsView({
                       aria-label="Yukarı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowUp className="h-3.5 w-3.5"/>
+                      <ArrowUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -1050,7 +1120,7 @@ export function SettingsView({
                       aria-label="Aşağı taşı"
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-30"
                     >
-                      <ArrowDown className="h-3.5 w-3.5"/>
+                      <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </li>

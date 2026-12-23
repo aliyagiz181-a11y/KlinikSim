@@ -42,7 +42,7 @@ import { evaluateCase } from './ai/evaluator';
 import { fillCasePool, getPoolCount, popPooledCase } from './ai/poolManager';
 import type { ScheduledNotificationPayload } from './platform/bridge';
 import { generateRandomSchedule } from './platform/scheduler';
-import { webBridge } from './platform/webBridge';
+import { platformBridge } from './platform';
 import { SettingsView } from './components/SettingsView';
 import { CaseWorkspace } from './components/CaseWorkspace';
 import { EvaluationReport } from './components/EvaluationReport';
@@ -312,7 +312,7 @@ export function App() {
     if (!settings) return;
 
     if (!settings.notificationsEnabled) {
-      webBridge.cancelScheduledNotifications();
+      platformBridge.cancelScheduledNotifications();
       return;
     }
 
@@ -333,7 +333,7 @@ export function App() {
       return;
     }
 
-    webBridge.scheduleNotifications(future, {
+    platformBridge.scheduleNotifications(future, {
       onTrigger: (payload) => {
         setIncomingBanner(payload);
         const remaining = future.filter((ts) => ts !== payload.timestamp);
@@ -348,7 +348,7 @@ export function App() {
     });
 
     return () => {
-      webBridge.cancelScheduledNotifications();
+      platformBridge.cancelScheduledNotifications();
     };
   }, [
     settings?.notificationsEnabled,
@@ -449,7 +449,7 @@ export function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
         <div className="flex items-center gap-2.5 text-sm">
-          <Loader2 className="h-5 w-5 animate-spin text-sky-400"/>
+          <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
           <span>Klinik Vaka Simülatörü hazırlanıyor...</span>
         </div>
       </div>
@@ -467,7 +467,7 @@ export function App() {
             className="flex items-center gap-2.5 text-left"
           >
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-600/20 text-sky-400">
-              <Stethoscope className="h-4 w-4"/>
+              <Stethoscope className="h-4 w-4" />
             </div>
             <div>
               <span className="block text-sm font-semibold tracking-tight text-slate-100">
@@ -489,7 +489,7 @@ export function App() {
                   : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
               }`}
             >
-              <Home className="h-3.5 w-3.5"/>
+              <Home className="h-3.5 w-3.5" />
               Ana Ekran
             </button>
             <button
@@ -501,7 +501,7 @@ export function App() {
                   : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
               }`}
             >
-              <Settings className="h-3.5 w-3.5"/>
+              <Settings className="h-3.5 w-3.5" />
               Ayarlar
             </button>
           </nav>
@@ -513,7 +513,7 @@ export function App() {
         <div className="border-b border-emerald-800/70 bg-emerald-950/70 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
             <div className="flex items-center gap-2.5 text-emerald-100">
-              <Bell className="h-4 w-4 shrink-0 text-emerald-400"/>
+              <Bell className="h-4 w-4 shrink-0 text-emerald-400" />
               <div>
                 <span className="font-semibold">{incomingBanner.title}</span>
                 <span className="ml-2 text-xs text-emerald-200/90">{incomingBanner.body}</span>
@@ -526,7 +526,7 @@ export function App() {
                 onClick={() => void handleStartNewCase({ preferPool: true })}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
               >
-                <Zap className="h-3.5 w-3.5"/>
+                <Zap className="h-3.5 w-3.5" />
                 Vakayı Başlat
               </button>
               <button
@@ -535,7 +535,7 @@ export function App() {
                 aria-label="Bildirimi kapat"
                 className="rounded-lg p-1 text-emerald-300 hover:bg-emerald-900/60"
               >
-                <X className="h-4 w-4"/>
+                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -548,7 +548,7 @@ export function App() {
         {!isReady && view !== 'settings' && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">
             <div className="flex items-center gap-2.5">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400"/>
+              <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
               <span>
                 Vaka başlatabilmek için Gemini API anahtarını girmen ve vaka üretimine uygun en az bir <code className="font-mono">.md</code> ders notu yüklemen gerekiyor.
               </span>
@@ -622,7 +622,7 @@ export function App() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-                        <Clock className="h-3.5 w-3.5"/>
+                        <Clock className="h-3.5 w-3.5" />
                         Yarım Kalan Vaka Var
                       </span>
                       {(() => {
@@ -653,7 +653,7 @@ export function App() {
                       onClick={() => void handleDiscardUnfinished(unfinishedSession.id)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-400 transition hover:border-rose-700 hover:text-rose-300"
                     >
-                      <Trash2 className="h-3.5 w-3.5"/>
+                      <Trash2 className="h-3.5 w-3.5" />
                       Sil
                     </button>
                     <button
@@ -665,7 +665,7 @@ export function App() {
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
                     >
-                      <Play className="h-3.5 w-3.5"/>
+                      <Play className="h-3.5 w-3.5" />
                       Yarım Kalan Vakaya Devam Et
                     </button>
                   </div>
@@ -686,7 +686,7 @@ export function App() {
                           : 'border-slate-700 bg-slate-800/80 text-slate-400'
                       }`}
                     >
-                      <Layers className="h-3 w-3"/>
+                      <Layers className="h-3 w-3" />
                       Havuz: {poolCount} / {settings.poolTargetSize}
                     </span>
                   </div>
@@ -702,7 +702,7 @@ export function App() {
                       onClick={handleCancelGeneration}
                       className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-700 bg-rose-950/60 px-5 py-3 text-sm font-semibold text-rose-200 transition hover:bg-rose-900/60"
                     >
-                      <Loader2 className="h-4 w-4 animate-spin"/>
+                      <Loader2 className="h-4 w-4 animate-spin" />
                       İptal Et
                     </button>
                   ) : (
@@ -713,7 +713,7 @@ export function App() {
                         disabled={!isReady}
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500 disabled:opacity-40"
                       >
-                        <Zap className="h-4 w-4"/>
+                        <Zap className="h-4 w-4" />
                         {poolCount > 0 ? 'Havuzdan Anında Başlat' : 'Yeni Vaka Başlat'}
                       </button>
 
@@ -724,7 +724,7 @@ export function App() {
                           disabled={!isReady}
                           className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
                         >
-                          <Play className="h-4 w-4"/>
+                          <Play className="h-4 w-4" />
                           Sıfırdan Üret
                         </button>
                       )}
@@ -771,9 +771,9 @@ export function App() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-sky-800/60 bg-sky-950/40 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-900/50 disabled:opacity-50"
                   >
                     {isRefillingPool ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin"/>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <RefreshCw className="h-3.5 w-3.5"/>
+                      <RefreshCw className="h-3.5 w-3.5" />
                     )}
                     {isRefillingPool ? 'Havuz Dolduruluyor...' : 'Havuzu Yenile'}
                   </button>
@@ -782,14 +782,14 @@ export function App() {
 
               {isGenerating && (
                 <div className="mt-4 flex items-center gap-3 rounded-xl border border-sky-800/60 bg-sky-950/30 px-4 py-3 text-sm text-sky-200">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-400"/>
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-400" />
                   <span>{generatingLabel ?? 'Ders notundan senaryo kartı hazırlanıyor...'}</span>
                 </div>
               )}
 
               {homeError && (
                 <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-800/70 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"/>
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
                   <span>{homeError}</span>
                 </div>
               )}
@@ -799,7 +799,7 @@ export function App() {
             {weakStats.length > 0 && (
               <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
                 <div className="flex items-center gap-2 text-slate-100">
-                  <BookOpen className="h-5 w-5 text-amber-400"/>
+                  <BookOpen className="h-5 w-5 text-amber-400" />
                   <h2 className="text-base font-semibold">Tekrar Gereken Zayıf Konular</h2>
                   <span className="rounded-full bg-amber-950/70 px-2 py-0.5 text-xs font-medium text-amber-300">
                     {weakStats.length}
@@ -852,7 +852,7 @@ export function App() {
                           }
                           className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-700/60 bg-amber-950/40 px-3.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-900/50 disabled:opacity-40"
                         >
-                          <RotateCcw className="h-3.5 w-3.5"/>
+                          <RotateCcw className="h-3.5 w-3.5" />
                           Tekrar Çalış
                         </button>
                       </li>
@@ -865,7 +865,7 @@ export function App() {
             {/* Tamamlanan Vakalar Geçmişi */}
             <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
               <div className="flex items-center gap-2 text-slate-100">
-                <History className="h-5 w-5 text-slate-400"/>
+                <History className="h-5 w-5 text-slate-400" />
                 <h2 className="text-base font-semibold">Tamamlanan Vakalar</h2>
                 <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
                   {completedSessions.length}
@@ -935,7 +935,7 @@ export function App() {
                             >
                               {score} / 100
                             </span>
-                            <ChevronRight className="h-4 w-4 text-slate-500"/>
+                            <ChevronRight className="h-4 w-4 text-slate-500" />
                           </div>
                         </button>
                       </li>

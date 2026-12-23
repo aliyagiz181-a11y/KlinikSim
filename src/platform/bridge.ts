@@ -24,10 +24,41 @@ export interface NotificationCallbacks {
 }
 
 export interface PlatformBridge {
+  isDesktop?: boolean;
   pickMarkdownFolder(): Promise<PickedMarkdownFile[]>;
   getNotificationPermission(): NotificationPermissionState;
   requestNotificationPermission(): Promise<NotificationPermissionState>;
   sendNotification(title: string, body: string, onClick?: () => void): void;
   scheduleNotifications(timestamps: number[], callbacks?: NotificationCallbacks): void;
   cancelScheduledNotifications(): void;
+  getAutoLaunch?(): Promise<boolean>;
+  setAutoLaunch?(enabled: boolean): Promise<void>;
+}
+
+export interface ElectronSendNotificationPayload {
+  title: string;
+  body: string;
+  id: string;
+}
+
+export interface ElectronAPI {
+  pickMarkdownFolder(): Promise<PickedMarkdownFile[]>;
+  scheduleNotifications(timestamps: number[]): Promise<void>;
+  cancelNotifications(): Promise<void>;
+  sendNotification(payload: ElectronSendNotificationPayload): Promise<void>;
+  getAutoLaunch(): Promise<boolean>;
+  setAutoLaunch(enabled: boolean): Promise<boolean>;
+  onNotificationTrigger(
+    callback: (payload: ScheduledNotificationPayload) => void,
+  ): () => void;
+  onNotificationClick(
+    callback: (payload: ScheduledNotificationPayload) => void,
+  ): () => void;
+  onImmediateNotificationClick(callback: (id: string) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    electronAPI?: ElectronAPI;
+  }
 }
