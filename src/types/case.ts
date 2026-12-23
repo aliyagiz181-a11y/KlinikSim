@@ -1,0 +1,131 @@
+export interface TriageData {
+  age: number;
+  sex: string;
+  chief_complaint: string;
+  vitals: {
+    bp: string;
+    hr: string;
+    temp: string;
+    rr: string;
+    spo2: string;
+  };
+  general_appearance: string;
+}
+
+export interface PersonaData {
+  speaker: 'hasta' | 'refakatci_ebeveyn';
+  archetype: 'gecistiren' | 'panik' | 'detayci' | 'halk_dili' | 'unutkan' | 'isbirlikci';
+  tone_instructions: string;
+  background: string;
+}
+
+export interface HiddenAnamnesisData {
+  history_of_present_illness: string[];
+  associated_symptoms: string[];
+  past_medical_history: string;
+  medications_and_allergies: string;
+  family_and_social_history: string;
+}
+
+export interface PhysicalExamData {
+  genel: string;
+  kardiyovaskuler: string;
+  solunum: string;
+  abdomen: string;
+  norolojik: string;
+  diger_ozel_bulgular: Record<string, string>;
+}
+
+export interface DiagnosticsData {
+  ekg: string;
+  hemogram: string;
+  biyokimya: string;
+  ozel_tetkikler: Record<string, string>;
+  default_unspecified_result: string;
+}
+
+export interface GoldStandardData {
+  primary_diagnosis: string;
+  acceptable_differentials: string[];
+  must_ask_questions: string[];
+  must_order_tests: string[];
+  must_do_management: string[];
+  note_key_excerpts: string[];
+  web_enrichment_notes: string[];
+}
+
+export interface CaseCard {
+  id: string;
+  source_note_id: string;
+  source_note_title: string;
+  department: string;
+  setting: 'poliklinik' | 'acil_gizli';
+  grounding_used: boolean;
+  triage: TriageData;
+  persona: PersonaData;
+  hidden_anamnesis: HiddenAnamnesisData;
+  physical_exam: PhysicalExamData;
+  diagnostics: DiagnosticsData;
+  gold_standard: GoldStandardData;
+}
+
+export interface NoteDocument {
+  id: string;
+  title: string;
+  content: string;
+  department: string;
+  file_path?: string;
+  updated_at: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: 'user' | 'patient' | 'system';
+  text: string;
+  timestamp: number;
+}
+
+export interface ExamLogEntry {
+  id: string;
+  type: 'fizik_muayene' | 'tetkik' | 'goruntuleme' | 'diger';
+  key: string;
+  name: string;
+  result: string;
+  timestamp: number;
+}
+
+export interface UserDiagnosis {
+  primary_diagnosis: string;
+  differentials: string[];
+  management_plan: string[];
+}
+
+export interface EvaluationResult {
+  score: number; // 0 - 100
+  summary: string;
+  must_ask_eval: { item: string; done: boolean; comment: string }[];
+  must_order_eval: { item: string; done: boolean; comment: string }[];
+  management_eval: { item: string; done: boolean; comment: string }[];
+  note_alignment_feedback: string;
+  web_enrichment_info: string[];
+}
+
+export interface CaseSession {
+  id: string;
+  case_id: string;
+  status: 'active' | 'completed';
+  started_at: number;
+  completed_at?: number;
+  messages: ChatMessage[];
+  exam_logs: ExamLogEntry[];
+  user_diagnosis?: UserDiagnosis;
+  evaluation?: EvaluationResult;
+}
+
+export interface AppSettings {
+  geminiApiKey: string;
+  selectedModel: string;
+  emergencyRatio: number; // varsayılan 0.25 (%25)
+  notesDirectory: string;
+  notificationIntervalHours: number;
+}
