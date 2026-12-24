@@ -36,15 +36,20 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Prepare Keystore if provided
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Check Secrets and Prepare Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Error: One or more Android keystore secrets are missing! Silent fallback to debug APK is strictly prohibited."
+            exit 1
+          fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
 
       - name: Build Release APK
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         working-directory: ./android
         env:
           ANDROID_KEYSTORE_PATH: release.keystore
@@ -55,26 +60,20 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Build Debug APK (Fallback)
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
-        working-directory: ./android
+      - name: Verify APK Signature
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          KEYTOOL_OUTPUT=$(keytool -printcert -jarfile android/app/build/outputs/apk/release/app-release.apk)
+          echo "$KEYTOOL_OUTPUT"
+          if echo "$KEYTOOL_OUTPUT" | grep -i "Android Debug"; then
+            echo "Error: APK is signed with Android Debug key!"
+            exit 1
+          fi
 
       - name: Upload APK Artifact (Release)
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: KlinikSim-Android-APK
           path: android/app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload APK Artifact (Debug Fallback)
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: KlinikSim-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
 
   build-windows:
     runs-on: windows-latest
