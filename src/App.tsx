@@ -272,7 +272,7 @@ export function App() {
 
         if (!selectedNote) {
           setHomeError(
-            'Vaka üretimine uygun aktif ders notu bulunamadı. Ayarlar ekranından .md klasörü yükleyin veya hariç tutulan branşları kontrol edin.',
+            'Vaka üretimine uygun aktif ders notu bulunamadı. Ayarlar ekranından ders notu veya slayt yükleyin veya hariç tutulan branşları kontrol edin.',
           );
           return;
         }
@@ -575,7 +575,7 @@ export function App() {
             <div className="flex items-center gap-2.5">
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
               <span>
-                Vaka başlatabilmek için Gemini API anahtarını girmen ve vaka üretimine uygun en az bir <code className="font-mono">.md</code> ders notu yüklemen gerekiyor.
+                Vaka başlatabilmek için Gemini API anahtarını girmen ve vaka üretimine uygun en az bir ders notu veya slayt yüklemen gerekiyor.
               </span>
             </div>
             <button

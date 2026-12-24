@@ -1,32 +1,26 @@
-# React + TypeScript + Vite
+# Klinik Vaka Simülatörü
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Klinik Vaka Simülatörü, kullanıcının kendi ders notlarından ve slaytlarından rastgele klinik vakalar üreten interaktif bir simülatördür. Tüm veriler ve Gemini API anahtarı tamamen kullanıcının kendi cihazında güvenle saklanır.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+### Kurulum ve Cihaz Seçenekleri
 
-## React Compiler
+#### 📱 iPhone / iPad (ve Kurulumsuz Web)
+- **Doğrudan Bağlantı:** [https://aliyagiz181-a11y.github.io/KlinikSim/](https://aliyagiz181-a11y.github.io/KlinikSim/)
+- ⚠️ **Önemli Not:** Safari'de açar açmaz kurulum yapmadan önce **Paylaş → Ana Ekrana Ekle** yapın ve ana ekrandaki ikondan girin.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+#### 🤖 Android (.apk)
+- **En Güncel Sürüm:** [GitHub Releases / Latest](https://github.com/aliyagiz181-a11y/KlinikSim/releases/latest) (`KlinikSim-Android.apk`)
+- 💡 **Not:** Play Store dışı uyarısı çıkarsa **"Yine de yükle"** deyin. Güncellemelerde eski uygulamayı silmeden üstüne kurabilirsiniz.
 
-## Expanding the Oxlint configuration
+#### 💻 Windows PC (.exe)
+- **En Güncel Sürüm:** [GitHub Releases / Latest](https://github.com/aliyagiz181-a11y/KlinikSim/releases/latest) (`KlinikSim-Windows-Setup-*.exe`)
+- 🛡️ **Not:** SmartScreen uyarısında **"Ek bilgi → Yine de çalıştır"** deyin.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+---
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+### Kısa Başlangıç Özeti
+1. **API Anahtarı:** [Google AI Studio](https://aistudio.google.com/apikey) adresinden ücretsiz Gemini API anahtarı alın ve ayarlara ekleyin.
+2. **Ders Notu / Slayt Yükleme:** PDF, PowerPoint (.pptx), Word (.docx) veya metin dosyalarınızı yükleyin.
+3. **Görsel AI Modu:** Üzerinde el yazısı, fosforlu çizim veya çarpı (<code class="font-mono">X</code>) bulunan PDF slaytlar için **Görsel AI** modunu kullanın.

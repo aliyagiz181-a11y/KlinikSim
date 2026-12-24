@@ -1,12 +1,16 @@
 // src/platform/bridge.ts
 
-export interface PickedMarkdownFile {
+export interface PickedDocumentFile {
   fileName: string;
-  /** Seçilen kök klasör adı hariç göreli yol (ör. Kardiyoloji/Aritmiler.md). */
   relativePath: string;
-  content: string;
+  department: string;
+  isBinary: boolean;
+  content?: string;
+  data?: Uint8Array;
   updatedAt?: number;
 }
+
+export type PickedMarkdownFile = PickedDocumentFile;
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
 

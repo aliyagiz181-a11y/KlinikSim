@@ -144,8 +144,8 @@ export function OnboardingModal({ isOpen, onClose, onGoToSettings }: OnboardingM
               <h3 className="text-base font-medium text-slate-100">Adım 3 — Ders Notu ve Slayt Yükle</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
                 {isNativeMobile || isIOSWeb
-                  ? 'Ayarlar bölümündeki "Ders Notu / Slayt Yükle" alanından ders/branş adı yazıp birden fazla .pdf, .pptx, .docx, .md veya .txt dosyasını aynı anda seçebilirsin.'
-                  : 'Obsidian .md klasörünü seçebilir veya doğrudan çoklu .pdf / .pptx slayt yükleyebilirsin.'}
+                  ? 'Ayarlar bölümündeki "Ders Notu / Slayt Yükle" alanından ders/branş adı yazıp birden fazla PDF, PowerPoint, Word, metin veya ders dosyasını aynı anda seçebilirsin.'
+                  : 'Doğrudan çoklu PDF, PowerPoint, Word, metin dosyası yükleyebilir veya ders klasörlerini toplu içe aktarabilirsin.'}
               </p>
               <div className="rounded-xl border border-sky-800/60 bg-sky-950/30 p-4 text-xs text-sky-200 space-y-2">
                 <p className="font-semibold text-sky-300 flex items-center gap-2">

@@ -4,7 +4,7 @@ import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/loc
 import type {
   NotificationCallbacks,
   NotificationPermissionState,
-  PickedMarkdownFile,
+  PickedDocumentFile,
   PlatformBridge,
   ScheduledNotificationPayload,
 } from './bridge';
@@ -76,15 +76,36 @@ export const capacitorBridge: PlatformBridge = {
   isNativeMobile: true,
   pickDocumentFiles,
 
-  async pickMarkdownFolder(): Promise<PickedMarkdownFile[]> {
-    const files = (await pickDocumentFiles()).filter((f) => f.name.toLowerCase().endsWith('.md'));
+  async pickMarkdownFolder(): Promise<PickedDocumentFile[]> {
+    const files = await pickDocumentFiles();
     return Promise.all(
-      files.map(async (f) => ({
-        fileName: f.name,
-        relativePath: f.name,
-        content: await f.text(),
-        updatedAt: f.lastModified,
-      })),
+      files.map(async (f) => {
+        const lower = f.name.toLowerCase();
+        const isBinary = lower.endsWith('.pdf') || lower.endsWith('.pptx') || lower.endsWith('.docx');
+        const department = 'Genel';
+        const relPath = f.webkitRelativePath ? f.webkitRelativePath.replace(/\\/g, '/') : f.name;
+        if (isBinary) {
+          const buffer = await f.arrayBuffer();
+          return {
+            fileName: f.name,
+            relativePath: relPath,
+            department,
+            isBinary: true,
+            data: new Uint8Array(buffer),
+            updatedAt: f.lastModified,
+          };
+        } else {
+          const content = await f.text();
+          return {
+            fileName: f.name,
+            relativePath: relPath,
+            department,
+            isBinary: false,
+            content,
+            updatedAt: f.lastModified,
+          };
+        }
+      }),
     );
   },
 

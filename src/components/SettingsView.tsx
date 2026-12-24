@@ -113,6 +113,88 @@ const PDF_MODES: readonly { value: PdfMode; label: string; hint: string }[] = [
   },
 ];
 
+interface NotePreviewModalProps {
+  notes: ParsedNote[];
+  noticeText?: string;
+  onClose: () => void;
+}
+
+function NotePreviewModal({ notes, noticeText, onClose }: NotePreviewModalProps) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const current = notes[activeIdx] ?? notes[0];
+
+  if (!current) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Çıkarılan Metin Önizlemesi"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3"
+      style={{
+        paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+      }}
+    >
+      <div className="flex h-full max-h-[44rem] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h3 className="text-base font-semibold text-slate-100">Çıkarılan Metin Önizlemesi</h3>
+            {noticeText && <p className="mt-0.5 text-xs text-emerald-400">{noticeText}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {notes.length > 1 && (
+          <div className="mt-3 flex flex-wrap gap-1.5 border-b border-slate-800 pb-3 overflow-x-auto">
+            {notes.map((n, idx) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => setActiveIdx(idx)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition whitespace-nowrap ${
+                  activeIdx === idx
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {n.title} ({n.department})
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-between text-xs text-slate-400">
+          <span>Ders / Branş: <strong className="text-slate-200">{current.department}</strong></span>
+          <span>Dosya: <strong className="text-slate-200">{current.title}</strong></span>
+        </div>
+
+        <textarea
+          readOnly
+          value={current.content}
+          className="mt-2 min-h-0 flex-1 resize-none rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm leading-relaxed text-slate-100 focus:outline-none"
+        />
+
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500"
+          >
+            Kapat
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface DocumentImportCardProps {
   settings: StoredSettings;
   departments: string[];
@@ -130,6 +212,8 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [savedNotesForPreview, setSavedNotesForPreview] = useState<ParsedNote[] | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -164,6 +248,7 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
     abortRef.current = controller;
     setMessages([]);
     let saved = 0;
+    const batchSavedNotes: ParsedNote[] = [];
     try {
       for (const { file, department: dept } of items) {
         if (controller.signal.aborted) break;
@@ -181,6 +266,7 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
           } else if (note) {
             await db.notes.put(note);
             saved += 1;
+            batchSavedNotes.push(note);
             addMessage(
               `${file.name}: kaydedildi${note.isEligible ? '' : ' (vaka üretimi için içerik kısa)'}.`,
             );
@@ -195,7 +281,10 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
           );
         }
       }
-      if (saved > 0) await onImported(saved);
+      if (saved > 0) {
+        await onImported(saved);
+        setSavedNotesForPreview(batchSavedNotes);
+      }
     } finally {
       abortRef.current = null;
       setBusyFile(null);
@@ -208,6 +297,7 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
     if (!dept) return;
     const files = (await platformBridge.pickDocumentFiles?.()) ?? [];
     if (files.length === 0) return;
+    setSavedNotesForPreview(null);
     await processFiles(files.map((file) => ({ file, department: dept })), pdfMode);
   };
 
@@ -222,8 +312,10 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
     setIsSaving(true);
     setSaveError(null);
     try {
-      await db.notes.put(createDocumentNote(draft.fileName, draft.department, draft.markdown));
+      const newNote = createDocumentNote(draft.fileName, draft.department, draft.markdown);
+      await db.notes.put(newNote);
       await onImported(1);
+      setSavedNotesForPreview([newNote]);
       addMessage(`${draft.fileName}: not havuza kaydedildi.`);
       closeDraft();
     } catch (error) {
@@ -241,7 +333,7 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
     <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
       <div className="flex items-center gap-2.5 text-slate-100">
         <FileUp className="h-5 w-5 shrink-0 text-emerald-400" />
-        <h2 className="text-base font-semibold">Ders Notu / Slayt Yükle (.pdf, .pptx, .docx, .md, .txt)</h2>
+        <h2 className="text-base font-semibold">Ders Notu / Slayt Yükle (PDF, PowerPoint, Word, Metin)</h2>
       </div>
 
       <label htmlFor="doc-department" className="mt-4 block text-xs text-slate-400">
@@ -362,6 +454,27 @@ function DocumentImportCard({ settings, departments, onImported }: DocumentImpor
         </ul>
       )}
 
+      {savedNotesForPreview && savedNotesForPreview.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 text-xs text-emerald-200">
+          <span>Uygulama hafızasına <strong>{savedNotesForPreview[0]?.department}</strong> dersine kaydedildi ({savedNotesForPreview.length} dosya).</span>
+          <button
+            type="button"
+            onClick={() => setShowPreview(true)}
+            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white transition hover:bg-emerald-500"
+          >
+            Çıkarılan Metni Gör
+          </button>
+        </div>
+      )}
+
+      {showPreview && savedNotesForPreview && (
+        <NotePreviewModal
+          notes={savedNotesForPreview}
+          noticeText={`Uygulama hafızasına "${savedNotesForPreview[0]?.department}" dersine başarıyla kaydedildi.`}
+          onClose={() => setShowPreview(false)}
+        />
+      )}
+
       {draft && (
         <div
           role="dialog"
@@ -441,6 +554,9 @@ export function SettingsView({
   const [isImporting, setIsImporting] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [confirmClearNotes, setConfirmClearNotes] = useState(false);
+  const [folderProgress, setFolderProgress] = useState<string | null>(null);
+  const [folderSavedNotes, setFolderSavedNotes] = useState<ParsedNote[] | null>(null);
+  const [showFolderPreview, setShowFolderPreview] = useState(false);
 
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -590,36 +706,65 @@ export function SettingsView({
   const handlePickFolder = async (): Promise<void> => {
     setIsImporting(true);
     setImportNotice(null);
+    setFolderProgress(null);
     setConfirmClearNotes(false);
+    setFolderSavedNotes(null);
     try {
-      const files = await platformBridge.pickMarkdownFolder();
-      if (files.length === 0) {
-        setImportNotice('Klasör seçimi iptal edildi veya içinde .md dosyası bulunamadı.');
+      const pickedFiles = await platformBridge.pickMarkdownFolder();
+      if (pickedFiles.length === 0) {
+        setImportNotice('Klasör seçimi iptal edildi veya desteklenen dosya bulunamadı.');
         return;
       }
 
+      const total = pickedFiles.length;
       const parsed: ParsedNote[] = [];
-      for (const file of files) {
-        const note = parseNoteFile(file.fileName, file.relativePath, file.content, file.updatedAt);
-        if (note) parsed.push(note);
+
+      for (let i = 0; i < total; i += 1) {
+        const item = pickedFiles[i];
+        if (!item) continue;
+        setFolderProgress(`Klasör taranıyor: ${i + 1} / ${total} dosya (${item.fileName})...`);
+
+        try {
+          if (item.isBinary && item.data) {
+            const file = new File([new Uint8Array(item.data)], item.fileName, { lastModified: item.updatedAt ?? Date.now() });
+            const { note, needsVisualOcr } = await parseDocumentFile(file, item.department);
+            if (note && !needsVisualOcr) {
+              parsed.push(note);
+            }
+          } else if (item.content !== undefined) {
+            const lower = item.fileName.toLowerCase();
+            if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
+              const note = parseNoteFile(item.fileName, item.relativePath, item.content, item.updatedAt);
+              if (note) parsed.push(note);
+            } else if (lower.endsWith('.txt')) {
+              const note = createDocumentNote(item.fileName, item.department, item.content, item.updatedAt);
+              if (note) parsed.push(note);
+            }
+          }
+        } catch {
+          // ignore parse error
+        }
       }
 
-      await db.notes.bulkPut(parsed);
-      const updatedSettings = await saveSettings({
-        notesDirectory: `${parsed.length} .md dosyası yüklendi`,
-      });
-      onSettingsChange(updatedSettings);
-      await onNotesChange();
+      if (parsed.length > 0) {
+        await db.notes.bulkPut(parsed);
+        const updatedSettings = await saveSettings({
+          notesDirectory: `${parsed.length} ders notu yüklendi`,
+        });
+        onSettingsChange(updatedSettings);
+        await onNotesChange();
 
-      const parsedEligible = parsed.filter((n) => n.isEligible).length;
-      setImportNotice(
-        `${parsed.length} adet .md dosyası işlendi (${parsedEligible} tanesi vaka üretimine uygun).`,
-      );
+        setFolderSavedNotes(parsed);
+        setImportNotice(`Uygulama hafızasına ${parsed.length} ders notu kaydedildi.`);
+      } else {
+        setImportNotice('Seçilen klasörden işlenebilecek geçerli metin çıkmadı.');
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Bilinmeyen hata';
-      setImportNotice(`Notlar yüklenirken hata oluştu: ${msg}`);
+      setImportNotice(`Klasör yüklenirken hata oluştu: ${msg}`);
     } finally {
       setIsImporting(false);
+      setFolderProgress(null);
     }
   };
 
@@ -1003,33 +1148,29 @@ export function SettingsView({
         onImported={handleDocumentsImported}
       />
 
-      {/* 2. Ders Notları Klasörü */}
-      {!isIOSWeb && (
+      {/* 2. Klasör İçe Aktar (Sadece masaüstünde, iOS ve Android'de gizli) */}
+      {!isIOSWeb && !isMobile && (
         <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-slate-100">
               <FolderOpen className="h-5 w-5 text-emerald-400" />
-              <h2 className="text-base font-semibold">
-                {isMobile ? 'Ders Notu Havuzu' : 'Ders Notları Klasörü (.md)'}
-              </h2>
+              <h2 className="text-base font-semibold">Klasör İçe Aktar</h2>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {!isMobile && (
-                <button
-                  type="button"
-                  onClick={() => void handlePickFolder()}
-                  disabled={isImporting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  {isImporting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <FolderOpen className="h-4 w-4" />
-                  )}
-                  Not Klasörü Yükle (.md)
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void handlePickFolder()}
+                disabled={isImporting}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {isImporting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FolderOpen className="h-4 w-4" />
+                )}
+                Klasör Seç
+              </button>
 
               {notes.length > 0 && (
                 <button
@@ -1049,16 +1190,41 @@ export function SettingsView({
             </div>
           </div>
 
-          {!isMobile && (
-            <p className="mt-1.5 text-sm text-slate-400">
-              Alt klasör adları branş olarak algılanır (ör. <span className="font-mono text-slate-300">Kardiyoloji/Aritmiler.md</span>). Yeterli klinik içeriğe sahip notlar vaka üretimine dahil edilir.
-            </p>
+          <p className="mt-1.5 text-sm text-slate-400">
+            İçinde ders klasörleri olan bir klasörü seç; tüm PDF, PowerPoint, Word ve metin dosyalarını alt klasör adlarıyla otomatik ekler (hızlı metin okuma). Üzerinde el yazısı/çarpı olan PDF&apos;ler için yukarıdaki Görsel AI seçeneğini kullan.
+          </p>
+
+          {folderProgress && (
+            <div className="mt-3 text-xs text-sky-200" role="status">
+              {folderProgress}
+            </div>
           )}
 
           {importNotice && (
             <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-200">
               {importNotice}
             </div>
+          )}
+
+          {folderSavedNotes && folderSavedNotes.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 text-xs text-emerald-200">
+              <span>Uygulama hafızasına kaydedildi ({folderSavedNotes.length} dosya).</span>
+              <button
+                type="button"
+                onClick={() => setShowFolderPreview(true)}
+                className="rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white transition hover:bg-emerald-500"
+              >
+                Çıkarılan Metni Gör
+              </button>
+            </div>
+          )}
+
+          {showFolderPreview && folderSavedNotes && (
+            <NotePreviewModal
+              notes={folderSavedNotes}
+              noticeText="Uygulama hafızasına ders notları başarıyla kaydedildi."
+              onClose={() => setShowFolderPreview(false)}
+            />
           )}
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">

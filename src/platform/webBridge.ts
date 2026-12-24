@@ -2,7 +2,7 @@
 import type {
   NotificationCallbacks,
   NotificationPermissionState,
-  PickedMarkdownFile,
+  PickedDocumentFile,
   PlatformBridge,
   ScheduledNotificationPayload,
 } from './bridge';
@@ -30,15 +30,19 @@ let pollTimerId: number | null = null;
 let pendingTimestamps: number[] = [];
 let activeCallbacks: NotificationCallbacks | undefined;
 
-const isMarkdownFile = (name: string): boolean => name.toLowerCase().endsWith('.md');
+const isSupportedDocument = (name: string): boolean => {
+  const lower = name.toLowerCase();
+  return ['.md', '.txt', '.pdf', '.docx', '.pptx'].some((ext) => lower.endsWith(ext));
+};
 
-const isHiddenSegment = (segment: string): boolean => segment.startsWith('.');
+const isHiddenSegment = (segment: string): boolean => segment.startsWith('.') || segment.startsWith('~$');
 
 async function collectFromDirectoryHandle(
   dirHandle: FileSystemDirectoryHandleLike,
   prefix = '',
-): Promise<PickedMarkdownFile[]> {
-  const results: PickedMarkdownFile[] = [];
+  rootName = dirHandle.name,
+): Promise<PickedDocumentFile[]> {
+  const results: PickedDocumentFile[] = [];
 
   for await (const entry of dirHandle.values()) {
     if (isHiddenSegment(entry.name)) continue;
@@ -46,17 +50,36 @@ async function collectFromDirectoryHandle(
     const currentPath = prefix ? `${prefix}/${entry.name}` : entry.name;
 
     if (entry.kind === 'directory') {
-      const nested = await collectFromDirectoryHandle(entry, currentPath);
+      const nested = await collectFromDirectoryHandle(entry, currentPath, rootName);
       results.push(...nested);
-    } else if (entry.kind === 'file' && isMarkdownFile(entry.name)) {
+    } else if (entry.kind === 'file' && isSupportedDocument(entry.name)) {
       const file = await entry.getFile();
-      const content = await file.text();
-      results.push({
-        fileName: entry.name,
-        relativePath: currentPath,
-        content,
-        updatedAt: file.lastModified,
-      });
+      const parts = currentPath.split('/').filter(Boolean);
+      const department = parts.length > 1 ? parts[0] : (rootName || 'Genel');
+      const lower = entry.name.toLowerCase();
+      const isBinary = lower.endsWith('.pdf') || lower.endsWith('.pptx') || lower.endsWith('.docx');
+
+      if (isBinary) {
+        const buffer = await file.arrayBuffer();
+        results.push({
+          fileName: entry.name,
+          relativePath: currentPath,
+          department,
+          isBinary: true,
+          data: new Uint8Array(buffer),
+          updatedAt: file.lastModified,
+        });
+      } else {
+        const content = await file.text();
+        results.push({
+          fileName: entry.name,
+          relativePath: currentPath,
+          department,
+          isBinary: false,
+          content,
+          updatedAt: file.lastModified,
+        });
+      }
     }
   }
 
@@ -71,12 +94,12 @@ function stripRootFolder(webkitRelativePath: string, fallbackName: string): stri
   return parts.slice(1).join('/');
 }
 
-function pickViaHiddenInput(): Promise<PickedMarkdownFile[]> {
+function pickViaHiddenInput(): Promise<PickedDocumentFile[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
-    input.accept = '.md,text/markdown';
+    input.accept = DOCUMENT_ACCEPT;
     input.setAttribute('webkitdirectory', '');
     input.setAttribute('directory', '');
     input.style.position = 'fixed';
@@ -91,7 +114,7 @@ function pickViaHiddenInput(): Promise<PickedMarkdownFile[]> {
       if (input.parentNode) input.parentNode.removeChild(input);
     };
 
-    const finish = (files: PickedMarkdownFile[]): void => {
+    const finish = (files: PickedDocumentFile[]): void => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -105,19 +128,37 @@ function pickViaHiddenInput(): Promise<PickedMarkdownFile[]> {
         return;
       }
 
-      const picked: PickedMarkdownFile[] = [];
+      const picked: PickedDocumentFile[] = [];
       for (const file of Array.from(fileList)) {
-        if (!isMarkdownFile(file.name)) continue;
+        if (!isSupportedDocument(file.name)) continue;
         const relPath = stripRootFolder(file.webkitRelativePath, file.name);
-        if (relPath.split('/').some(isHiddenSegment)) continue;
+        const parts = relPath.split('/').filter(Boolean);
+        if (parts.some(isHiddenSegment)) continue;
+        const department = parts.length > 1 ? parts[0] : 'Genel';
+        const lower = file.name.toLowerCase();
+        const isBinary = lower.endsWith('.pdf') || lower.endsWith('.pptx') || lower.endsWith('.docx');
 
-        const content = await file.text();
-        picked.push({
-          fileName: file.name,
-          relativePath: relPath,
-          content,
-          updatedAt: file.lastModified,
-        });
+        if (isBinary) {
+          const buffer = await file.arrayBuffer();
+          picked.push({
+            fileName: file.name,
+            relativePath: relPath,
+            department,
+            isBinary: true,
+            data: new Uint8Array(buffer),
+            updatedAt: file.lastModified,
+          });
+        } else {
+          const content = await file.text();
+          picked.push({
+            fileName: file.name,
+            relativePath: relPath,
+            department,
+            isBinary: false,
+            content,
+            updatedAt: file.lastModified,
+          });
+        }
       }
 
       finish(picked);
@@ -146,7 +187,7 @@ function pickViaHiddenInput(): Promise<PickedMarkdownFile[]> {
   });
 }
 
-async function pickMarkdownFolder(): Promise<PickedMarkdownFile[]> {
+async function pickMarkdownFolder(): Promise<PickedDocumentFile[]> {
   const win = window as WindowWithDirectoryPicker;
 
   if (typeof win.showDirectoryPicker === 'function') {

@@ -219,29 +219,50 @@ function createTray() {
   });
 }
 
-async function collectMarkdownFiles(rootDir, currentDir = rootDir) {
+async function collectDocumentFiles(rootDir, currentDir = rootDir) {
   const results = [];
   const entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
+    if (entry.name.startsWith('.') || entry.name.startsWith('~$')) continue;
 
     const fullPath = path.join(currentDir, entry.name);
     if (entry.isDirectory()) {
-      const nested = await collectMarkdownFiles(rootDir, fullPath);
+      const nested = await collectDocumentFiles(rootDir, fullPath);
       results.push(...nested);
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
-      const [content, stat] = await Promise.all([
-        fs.promises.readFile(fullPath, 'utf8'),
-        fs.promises.stat(fullPath),
-      ]);
+    } else if (entry.isFile()) {
+      const lower = entry.name.toLowerCase();
+      const isText = lower.endsWith('.md') || lower.endsWith('.txt');
+      const isBinary = lower.endsWith('.pdf') || lower.endsWith('.pptx') || lower.endsWith('.docx');
+
+      if (!isText && !isBinary) continue;
+
+      const stat = await fs.promises.stat(fullPath);
       const relativePath = path.relative(rootDir, fullPath).split(path.sep).join('/');
-      results.push({
-        fileName: entry.name,
-        relativePath,
-        content,
-        updatedAt: stat.mtimeMs,
-      });
+      const parts = relativePath.split('/').filter(Boolean);
+      const department = parts.length > 1 ? parts[0] : (path.basename(rootDir) || 'Genel');
+
+      if (isText) {
+        const content = await fs.promises.readFile(fullPath, 'utf8');
+        results.push({
+          fileName: entry.name,
+          relativePath,
+          department,
+          isBinary: false,
+          content,
+          updatedAt: stat.mtimeMs,
+        });
+      } else {
+        const data = await fs.promises.readFile(fullPath);
+        results.push({
+          fileName: entry.name,
+          relativePath,
+          department,
+          isBinary: true,
+          data,
+          updatedAt: stat.mtimeMs,
+        });
+      }
     }
   }
 
@@ -320,7 +341,7 @@ function registerIpcHandlers() {
     }
 
     const rootDir = result.filePaths[0];
-    return collectMarkdownFiles(rootDir);
+    return collectDocumentFiles(rootDir);
   });
 
   ipcMain.handle('schedule-notifications', (_event, timestamps) => {
