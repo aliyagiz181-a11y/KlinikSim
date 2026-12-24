@@ -59,6 +59,7 @@ export interface ElectronAPI {
   sendNotification(payload: ElectronSendNotificationPayload): Promise<void>;
   getAutoLaunch(): Promise<boolean>;
   setAutoLaunch(enabled: boolean): Promise<boolean>;
+  openExternal(url: string): Promise<void>;
   onNotificationTrigger(
     callback: (payload: ScheduledNotificationPayload) => void,
   ): () => void;

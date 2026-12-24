@@ -1,5 +1,5 @@
 // electron/main.cjs
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -160,6 +160,23 @@ function createMainWindow() {
   } else {
     void mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
+      if (!isLocal) {
+        event.preventDefault();
+        shell.openExternal(url);
+      }
+    }
+  });
 
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
@@ -395,6 +412,12 @@ function registerIpcHandlers() {
       return Boolean(app.getLoginItemSettings().openAtLogin);
     } catch {
       return false;
+    }
+  });
+
+  ipcMain.handle('shell:openExternal', (_event, url) => {
+    if (typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'))) {
+      return shell.openExternal(url);
     }
   });
 

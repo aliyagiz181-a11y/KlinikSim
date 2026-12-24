@@ -86,14 +86,20 @@ export function UpdateBanner() {
         <div>
           <span className="font-semibold">Yeni sürüm hazır ({updateInfo.version})!</span>
           <span className="hidden sm:inline text-sky-200 ml-2">
-            — Eski uygulamayı silmeden doğrudan üstüne kurabilirsin; notların silinmez.
+            — İndirilen kurulumu çalıştırmadan önce sistem tepsisinden uygulamayı kapatırsan eski verilerin silinmeden üzerine kurulur.
           </span>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
         <a
-          href={updateInfo.url}
+          href={window.electronAPI?.openExternal ? '#' : updateInfo.url}
+          onClick={(e) => {
+            if (window.electronAPI?.openExternal) {
+              e.preventDefault();
+              void window.electronAPI.openExternal(updateInfo.url);
+            }
+          }}
           target="_blank"
           rel="noopener noreferrer"
           className="rounded-lg bg-white px-3 py-1.5 font-semibold text-sky-950 transition hover:bg-sky-100 shadow-sm"

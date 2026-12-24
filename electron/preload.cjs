@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sendNotification: (payload) => ipcRenderer.invoke('send-notification', payload),
   getAutoLaunch: () => ipcRenderer.invoke('get-auto-launch'),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('set-auto-launch', enabled),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 
   onNotificationTrigger: (callback) => {
     const listener = (_event, payload) => {
