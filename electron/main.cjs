@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 
-const APP_ID = 'com.klinikvaka.sim';
+const APP_ID = 'com.kliniksim.app';
 const POLL_INTERVAL_MS = 30_000;
 const STALE_THRESHOLD_MS = 15 * 60 * 1000;
 const isDev = process.argv.includes('--dev');
@@ -22,98 +22,29 @@ if (!gotSingleInstanceLock) {
   app.quit();
 }
 
-function crc32(buffer) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buffer.length; i += 1) {
-    crc ^= buffer[i];
-    for (let j = 0; j < 8; j += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function makePngChunk(type, data) {
-  const typeBuffer = Buffer.from(type, 'ascii');
-  const lengthBuffer = Buffer.alloc(4);
-  lengthBuffer.writeUInt32BE(data.length, 0);
-
-  const crcInput = Buffer.concat([typeBuffer, data]);
-  const crcBuffer = Buffer.alloc(4);
-  crcBuffer.writeUInt32BE(crc32(crcInput), 0);
-
-  return Buffer.concat([lengthBuffer, typeBuffer, data, crcBuffer]);
-}
-
 /**
- * Windows tepsisi ve pencere için harici .ico gerektirmeyen,
- * bellek içinde geçerli 16x16 RGBA PNG (turkuaz zemin + beyaz tıbbi artı) üretir.
+ * Hem geliştirme hem paketli (asar) ortamda atom ikonunu yükleyen yardımcı fonksiyon.
  */
 function createAppIcon() {
-  const width = 16;
-  const height = 16;
-  const raw = Buffer.alloc(height * (1 + width * 4));
+  const possiblePaths = [
+    path.join(__dirname, '..', 'build', 'icon.ico'),
+    path.join(__dirname, '..', 'public', 'icon-512.png'),
+    path.join(__dirname, '..', 'dist', 'icon-512.png'),
+    path.join(process.resourcesPath || '', 'build', 'icon.ico'),
+    path.join(process.resourcesPath || '', 'app', 'build', 'icon.ico'),
+    path.join(process.resourcesPath || '', 'app', 'public', 'icon-512.png'),
+  ];
 
-  for (let y = 0; y < height; y += 1) {
-    const rowStart = y * (1 + width * 4);
-    raw[rowStart] = 0; // PNG filter type: None
-
-    for (let x = 0; x < width; x += 1) {
-      const offset = rowStart + 1 + x * 4;
-      const isCorner = (x === 0 || x === width - 1) && (y === 0 || y === height - 1);
-      if (isCorner) {
-        raw[offset] = 0;
-        raw[offset + 1] = 0;
-        raw[offset + 2] = 0;
-        raw[offset + 3] = 0;
-        continue;
-      }
-
-      const isBorder = x === 0 || x === width - 1 || y === 0 || y === height - 1;
-      const isVerticalCross = x >= 6 && x <= 9 && y >= 3 && y <= 12;
-      const isHorizontalCross = y >= 6 && y <= 9 && x >= 3 && x <= 12;
-
-      if (isVerticalCross || isHorizontalCross) {
-        // Beyaz artı (#ffffff)
-        raw[offset] = 255;
-        raw[offset + 1] = 255;
-        raw[offset + 2] = 255;
-        raw[offset + 3] = 255;
-      } else if (isBorder) {
-        // Koyu turkuaz çerçeve (#0f766e)
-        raw[offset] = 15;
-        raw[offset + 1] = 118;
-        raw[offset + 2] = 110;
-        raw[offset + 3] = 255;
-      } else {
-        // Canlı turkuaz gövde (#14b8a6)
-        raw[offset] = 20;
-        raw[offset + 1] = 184;
-        raw[offset + 2] = 166;
-        raw[offset + 3] = 255;
+  for (const p of possiblePaths) {
+    if (p && fs.existsSync(p)) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) {
+        return img;
       }
     }
   }
 
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // color type: RGBA
-  ihdr[10] = 0; // compression
-  ihdr[11] = 0; // filter
-  ihdr[12] = 0; // interlace
-
-  const compressed = zlib.deflateSync(raw);
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const pngBuffer = Buffer.concat([
-    signature,
-    makePngChunk('IHDR', ihdr),
-    makePngChunk('IDAT', compressed),
-    makePngChunk('IEND', Buffer.alloc(0)),
-  ]);
-
-  return nativeImage.createFromBuffer(pngBuffer);
+  return nativeImage.createEmpty();
 }
 
 function showAndFocusWindow() {
@@ -193,8 +124,9 @@ function createMainWindow() {
 function createTray() {
   if (tray) return;
 
-  const icon = createAppIcon();
-  tray = new Tray(icon);
+  const appIcon = createAppIcon();
+  const trayIcon = appIcon.resize({ width: 32, height: 32 });
+  tray = new Tray(trayIcon);
   tray.setToolTip('Klinik Vaka Simülatörü');
 
   const contextMenu = Menu.buildFromTemplate([
