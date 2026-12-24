@@ -47,34 +47,78 @@ function generatePng(width, height, drawPixel) {
   return Buffer.concat([signature, ihdrChunk, idatChunk, iendChunk]);
 }
 
-// Draw function: Dark navy background, turquoise/white medical cross in center, rounded corners or clean design
+// Atom logo generator: Dark navy background, turquoise orbits and center nucleus with electron dots
 function drawIcon(x, y, w, h) {
-  // Background: dark navy [15, 23, 42]
-  let r = 15, g = 23, b = 42;
+  // Background: dark navy [11, 25, 44]
+  let r = 11, g = 25, b = 44;
 
   const cx = w / 2;
   const cy = h / 2;
-  const barW = w * 0.22;
-  const barL = w * 0.65;
+  const scale = w / 512;
 
-  const inVertical = Math.abs(x - cx) < barW / 2 && Math.abs(y - cy) < barL / 2;
-  const inHorizontal = Math.abs(y - cy) < barW / 2 && Math.abs(x - cx) < barL / 2;
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.sqrt(dx * dx + dy * dy);
 
-  if (inVertical || inHorizontal) {
-    // White medical cross or turquoise accent [6, 182, 212]
-    r = 255;
-    g = 255;
-    b = 255;
+  // Nucleus in center
+  const nucleusRadius = 32 * scale;
+  if (dist < nucleusRadius) {
+    r = 6;
+    g = 182;
+    b = 212; // turquoise
+    return [r, g, b];
+  } else if (dist < nucleusRadius + 5 * scale) {
+    r = 56;
+    g = 189;
+    b = 248; // light blue glow
+    return [r, g, b];
   }
 
-  // Optional subtle circle/badge background for cross
-  const distFromCenter = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
-  const radius = w * 0.38;
-  if (distFromCenter < radius && distFromCenter > radius - w * 0.03) {
-    // border ring in turquoise
+  const rx = 190 * scale;
+  const ry = 70 * scale;
+  const ringThickness = 5 * scale;
+
+  function checkEllipse(angle, rxVal, ryVal) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const rotX = dx * cos + dy * sin;
+    const rotY = -dx * sin + dy * cos;
+    const eq = (rotX * rotX) / (rxVal * rxVal) + (rotY * rotY) / (ryVal * ryVal);
+    return Math.abs(eq - 1.0) < (ringThickness / rxVal);
+  }
+
+  if (checkEllipse(0, rx, ry) || checkEllipse(Math.PI / 3, rx, ry) || checkEllipse(-Math.PI / 3, rx, ry)) {
     r = 6;
     g = 182;
     b = 212;
+  }
+
+  // Electrons (bright dots)
+  const electronRadius = 9 * scale;
+  const e1x = cx + rx * 0.75;
+  const e1y = cy;
+  if (Math.sqrt((x - e1x) ** 2 + (y - e1y) ** 2) < electronRadius) {
+    r = 255; g = 255; b = 255;
+  }
+
+  const angle2 = Math.PI / 3;
+  const e2x = cx + (rx * Math.cos(angle2) * 0.5 - ry * Math.sin(angle2) * -0.5); // approximate position on rotated orbit
+  // Let's use simpler fixed electron positions for clean look:
+  const edots = [
+    { angle: 0, dist: rx },
+    { angle: Math.PI / 3, dist: rx * 0.8 },
+    { angle: -Math.PI / 3, dist: rx * 0.8 },
+  ];
+
+  for (const ed of edots) {
+    const cos = Math.cos(ed.angle);
+    const sin = Math.sin(ed.angle);
+    // check along orbit 1
+    const ex1 = cx + ed.dist * cos;
+    const ey1 = cy + (ed.dist * (ry / rx)) * sin;
+    if (Math.sqrt((x - ex1) ** 2 + (y - ey1) ** 2) < electronRadius) {
+      r = 255; g = 255; b = 255;
+    }
   }
 
   return [r, g, b];

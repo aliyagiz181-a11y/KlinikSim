@@ -289,7 +289,13 @@ function scheduleNotifications(
   pollTimerId = window.setInterval(checkDueNotifications, POLL_INTERVAL_MS);
 }
 
+const isIOSWeb =
+  typeof window !== 'undefined' &&
+  (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
 export const webBridge: PlatformBridge = {
+  isIOSWeb,
   pickMarkdownFolder,
   pickDocumentFiles,
   getNotificationPermission,

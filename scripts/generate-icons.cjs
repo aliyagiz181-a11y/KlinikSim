@@ -48,28 +48,64 @@ function generatePng(width, height, drawPixel) {
 }
 
 function drawIcon(x, y, w, h) {
-  let r = 15, g = 23, b = 42;
+  let r = 11, g = 25, b = 44; // dark navy
 
   const cx = w / 2;
   const cy = h / 2;
-  const barW = w * 0.22;
-  const barL = w * 0.65;
+  const scale = w / 512;
 
-  const inVertical = Math.abs(x - cx) < barW / 2 && Math.abs(y - cy) < barL / 2;
-  const inHorizontal = Math.abs(y - cy) < barW / 2 && Math.abs(x - cx) < barL / 2;
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.sqrt(dx * dx + dy * dy);
 
-  if (inVertical || inHorizontal) {
-    r = 255;
-    g = 255;
-    b = 255;
-  }
-
-  const distFromCenter = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
-  const radius = w * 0.38;
-  if (distFromCenter < radius && distFromCenter > radius - w * 0.03) {
+  // Nucleus in center
+  const nucleusRadius = 32 * scale;
+  if (dist < nucleusRadius) {
     r = 6;
     g = 182;
     b = 212;
+    return [r, g, b];
+  } else if (dist < nucleusRadius + 5 * scale) {
+    r = 56;
+    g = 189;
+    b = 248;
+    return [r, g, b];
+  }
+
+  const rx = 190 * scale;
+  const ry = 70 * scale;
+  const ringThickness = 5 * scale;
+
+  function checkEllipse(angle, rxVal, ryVal) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const rotX = dx * cos + dy * sin;
+    const rotY = -dx * sin + dy * cos;
+    const eq = (rotX * rotX) / (rxVal * rxVal) + (rotY * rotY) / (ryVal * ryVal);
+    return Math.abs(eq - 1.0) < (ringThickness / rxVal);
+  }
+
+  if (checkEllipse(0, rx, ry) || checkEllipse(Math.PI / 3, rx, ry) || checkEllipse(-Math.PI / 3, rx, ry)) {
+    r = 6;
+    g = 182;
+    b = 212;
+  }
+
+  const electronRadius = 9 * scale;
+  const edots = [
+    { angle: 0, dist: rx },
+    { angle: Math.PI / 3, dist: rx * 0.8 },
+    { angle: -Math.PI / 3, dist: rx * 0.8 },
+  ];
+
+  for (const ed of edots) {
+    const cos = Math.cos(ed.angle);
+    const sin = Math.sin(ed.angle);
+    const ex1 = cx + ed.dist * cos;
+    const ey1 = cy + (ed.dist * (ry / rx)) * sin;
+    if (Math.sqrt((x - ex1) ** 2 + (y - ey1) ** 2) < electronRadius) {
+      r = 255; g = 255; b = 255;
+    }
   }
 
   return [r, g, b];

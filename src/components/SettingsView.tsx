@@ -426,6 +426,7 @@ export function SettingsView({
 }: SettingsViewProps) {
   const isDesktop = Boolean(platformBridge.isDesktop);
   const isMobile = Boolean(platformBridge.isNativeMobile);
+  const isIOSWeb = Boolean(platformBridge.isIOSWeb);
 
   const [apiKeyInput, setApiKeyInput] = useState(settings.geminiApiKey);
   const [showKey, setShowKey] = useState(false);
@@ -953,12 +954,12 @@ export function SettingsView({
           <div className="flex items-center gap-2.5 text-slate-100">
             <FolderOpen className="h-5 w-5 text-emerald-400" />
             <h2 className="text-base font-semibold">
-              {isMobile ? 'Ders Notu Havuzu' : 'Ders Notları Klasörü (.md)'}
+              {isMobile || isIOSWeb ? 'Ders Notu Havuzu' : 'Ders Notları Klasörü (.md)'}
             </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!isMobile && (
+            {!isMobile && !isIOSWeb && (
               <button
                 type="button"
                 onClick={() => void handlePickFolder()}
@@ -992,7 +993,7 @@ export function SettingsView({
           </div>
         </div>
 
-        {!isMobile && (
+        {!isMobile && !isIOSWeb && (
           <p className="mt-1.5 text-sm text-slate-400">
             Alt klasör adları branş olarak algılanır (ör. <span className="font-mono text-slate-300">Kardiyoloji/Aritmiler.md</span>). Yeterli klinik içeriğe sahip notlar vaka üretimine dahil edilir.
           </p>
@@ -1173,196 +1174,198 @@ export function SettingsView({
       </section>
 
       {/* 4. Rastgele Vaka Bildirimleri */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-slate-100">
-            {settings.notificationsEnabled ? (
-              <Bell className="h-5 w-5 text-emerald-400" />
-            ) : (
-              <BellOff className="h-5 w-5 text-slate-400" />
-            )}
-            <h2 className="text-base font-semibold">Rastgele Vaka Bildirimleri</h2>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.notificationsEnabled}
-            onClick={() => void handleToggleNotifications(!settings.notificationsEnabled)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
-              settings.notificationsEnabled ? 'bg-emerald-600' : 'bg-slate-700'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
-                settings.notificationsEnabled ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
-        </div>
-
-        <p className="mt-1.5 text-sm text-slate-400">
-          Belirlediğin aktif saat aralığında, birbirine en az 60 dakika mesafeyle rastgele &ldquo;Yeni Hasta Geldi!&rdquo; bildirimleri planlanır.
-        </p>
-
-        {/* Platform İzin / Masaüstü Bildirim Durumu */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
-          {isDesktop ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Monitor className="h-4 w-4 text-emerald-400" />
-              <span className="rounded-md border border-emerald-800/60 bg-emerald-950/50 px-2.5 py-0.5 font-medium text-emerald-300">
-                Windows masaüstü bildirimleri ve sistem tepsisi aktif
-              </span>
+      {!isIOSWeb && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-slate-100">
+              {settings.notificationsEnabled ? (
+                <Bell className="h-5 w-5 text-emerald-400" />
+              ) : (
+                <BellOff className="h-5 w-5 text-slate-400" />
+              )}
+              <h2 className="text-base font-semibold">Rastgele Vaka Bildirimleri</h2>
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400">{isMobile ? 'Android Bildirim İzni:' : 'Tarayıcı İzni:'}</span>
-              <span className={`rounded-md border px-2 py-0.5 font-medium ${permBadge.classes}`}>
-                {permBadge.text}
-              </span>
-            </div>
-          )}
 
-          <div className="flex items-center gap-2">
-            {!isDesktop && notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
-              <button
-                type="button"
-                onClick={() => void handleRequestPermission()}
-                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500"
-              >
-                İzin İste
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void handleSendTestNotification()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
-            >
-              <Send className="h-3.5 w-3.5" />
-              Test Bildirimi Gönder
-            </button>
-          </div>
-        </div>
-
-        {/* Yalnızca Masaüstünde: Windows Açılışında Başlat */}
-        {isDesktop && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
-            <div>
-              <p className="text-sm font-medium text-slate-100">Windows Açılışında Başlat</p>
-              <p className="text-xs text-slate-400">
-                Bilgisayar açıldığında uygulama arka planda otomatik başlar ve planlı bildirimleri takip eder.
-              </p>
-            </div>
             <button
               type="button"
               role="switch"
-              aria-checked={autoLaunch}
-              disabled={isUpdatingAutoLaunch}
-              onClick={() => void handleToggleAutoLaunch(!autoLaunch)}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:opacity-50 ${
-                autoLaunch ? 'bg-sky-600' : 'bg-slate-700'
+              aria-checked={settings.notificationsEnabled}
+              onClick={() => void handleToggleNotifications(!settings.notificationsEnabled)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+                settings.notificationsEnabled ? 'bg-emerald-600' : 'bg-slate-700'
               }`}
             >
               <span
                 className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
-                  autoLaunch ? 'translate-x-6' : 'translate-x-1'
+                  settings.notificationsEnabled ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
             </button>
           </div>
-        )}
 
-        {/* Saat Aralığı & Günlük Hedef */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-            <label htmlFor="active-start" className="block text-xs text-slate-400">
-              Aktif Başlangıç
-            </label>
-            <input
-              id="active-start"
-              type="time"
-              value={settings.activeHoursStart}
-              onChange={(e) =>
-                void handleScheduleParamsChange({ activeHoursStart: e.target.value })
-              }
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-          </div>
+          <p className="mt-1.5 text-sm text-slate-400">
+            Belirlediğin aktif saat aralığında, birbirine en az 60 dakika mesafeyle rastgele &ldquo;Yeni Hasta Geldi!&rdquo; bildirimleri planlanır.
+          </p>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-            <label htmlFor="active-end" className="block text-xs text-slate-400">
-              Aktif Bitiş
-            </label>
-            <input
-              id="active-end"
-              type="time"
-              value={settings.activeHoursEnd}
-              onChange={(e) =>
-                void handleScheduleParamsChange({ activeHoursEnd: e.target.value })
-              }
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-            <label htmlFor="daily-target" className="block text-xs text-slate-400">
-              Günlük Hedef Vaka (1–5)
-            </label>
-            <select
-              id="daily-target"
-              value={settings.dailyCaseTarget}
-              onChange={(e) =>
-                void handleScheduleParamsChange({ dailyCaseTarget: Number(e.target.value) })
-              }
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            >
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  Günde {n} vaka
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Planlı Bildirim Listesi */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-400">Sıradaki Bildirimler:</span>
-            {upcomingSchedule.length > 0 ? (
-              upcomingSchedule.map((ts) => (
-                <span
-                  key={ts}
-                  className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs font-mono text-sky-300"
-                >
-                  {formatScheduleTime(ts)}
+          {/* Platform İzin / Masaüstü Bildirim Durumu */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
+            {isDesktop ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Monitor className="h-4 w-4 text-emerald-400" />
+                <span className="rounded-md border border-emerald-800/60 bg-emerald-950/50 px-2.5 py-0.5 font-medium text-emerald-300">
+                  Windows masaüstü bildirimleri ve sistem tepsisi aktif
                 </span>
-              ))
+              </div>
             ) : (
-              <span className="text-xs text-slate-500">
-                {settings.notificationsEnabled
-                  ? 'Henüz planlı zaman yok.'
-                  : 'Bildirimler kapalı.'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-slate-400">{isMobile ? 'Android Bildirim İzni:' : 'Tarayıcı İzni:'}</span>
+                <span className={`rounded-md border px-2 py-0.5 font-medium ${permBadge.classes}`}>
+                  {permBadge.text}
+                </span>
+              </div>
             )}
+
+            <div className="flex items-center gap-2">
+              {!isDesktop && notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRequestPermission()}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500"
+                >
+                  İzin İste
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSendTestNotification()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Test Bildirimi Gönder
+              </button>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleRegenerateSchedule()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Planı Yenile
-          </button>
-        </div>
+          {/* Yalnızca Masaüstünde: Windows Açılışında Başlat */}
+          {isDesktop && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
+              <div>
+                <p className="text-sm font-medium text-slate-100">Windows Açılışında Başlat</p>
+                <p className="text-xs text-slate-400">
+                  Bilgisayar açıldığında uygulama arka planda otomatik başlar ve planlı bildirimleri takip eder.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoLaunch}
+                disabled={isUpdatingAutoLaunch}
+                onClick={() => void handleToggleAutoLaunch(!autoLaunch)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:opacity-50 ${
+                  autoLaunch ? 'bg-sky-600' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
+                    autoLaunch ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
 
-        {notifNotice && (
-          <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2 text-xs text-slate-200">
-            {notifNotice}
+          {/* Saat Aralığı & Günlük Hedef */}
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <label htmlFor="active-start" className="block text-xs text-slate-400">
+                Aktif Başlangıç
+              </label>
+              <input
+                id="active-start"
+                type="time"
+                value={settings.activeHoursStart}
+                onChange={(e) =>
+                  void handleScheduleParamsChange({ activeHoursStart: e.target.value })
+                }
+                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <label htmlFor="active-end" className="block text-xs text-slate-400">
+                Aktif Bitiş
+              </label>
+              <input
+                id="active-end"
+                type="time"
+                value={settings.activeHoursEnd}
+                onChange={(e) =>
+                  void handleScheduleParamsChange({ activeHoursEnd: e.target.value })
+                }
+                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <label htmlFor="daily-target" className="block text-xs text-slate-400">
+                Günlük Hedef Vaka (1–5)
+              </label>
+              <select
+                id="daily-target"
+                value={settings.dailyCaseTarget}
+                onChange={(e) =>
+                  void handleScheduleParamsChange({ dailyCaseTarget: Number(e.target.value) })
+                }
+                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    Günde {n} vaka
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        )}
-      </section>
+
+          {/* Planlı Bildirim Listesi */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-400">Sıradaki Bildirimler:</span>
+              {upcomingSchedule.length > 0 ? (
+                upcomingSchedule.map((ts) => (
+                  <span
+                    key={ts}
+                    className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs font-mono text-sky-300"
+                  >
+                    {formatScheduleTime(ts)}
+                  </span>
+                ))
+              ) : (
+                <span className="text-xs text-slate-500">
+                  {settings.notificationsEnabled
+                    ? 'Henüz planlı zaman yok.'
+                    : 'Bildirimler kapalı.'}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleRegenerateSchedule()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Planı Yenile
+            </button>
+          </div>
+
+          {notifNotice && (
+            <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2 text-xs text-slate-200">
+              {notifNotice}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 5. Acil Gizli Vaka Oranı */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
