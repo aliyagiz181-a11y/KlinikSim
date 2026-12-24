@@ -553,6 +553,49 @@ export function SettingsView({
 
   const [isImporting, setIsImporting] = useState(false);
   const [mobileTab, setMobileTab] = useState<'slaytlar' | 'brans_havuz' | 'sistem'>('slaytlar');
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [updateCheckResult, setUpdateCheckResult] = useState<string | null>(null);
+
+  const handleCheckForUpdates = async () => {
+    setIsCheckingUpdate(true);
+    setUpdateCheckResult(null);
+    try {
+      const res = await fetch('https://api.github.com/repos/aliyagiz181-a11y/KlinikSim/releases/latest', {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        setUpdateCheckResult('Güncelleme kontrolü başarısız oldu (GitHub API yanıt vermedi).');
+        return;
+      }
+      const release = (await res.json()) as { tag_name: string; html_url: string; assets?: { name: string; browser_download_url: string }[] };
+      if (!release || !release.tag_name) {
+        setUpdateCheckResult('Sürüm bilgisi alınamadı.');
+        return;
+      }
+
+      const remoteTag = release.tag_name;
+      const [rMaj, rMin, rPat] = remoteTag.replace(/^v/i, '').trim().split('.').map((p) => parseInt(p, 10) || 0);
+      const [cMaj, cMin, cPat] = __APP_VERSION__.replace(/^v/i, '').trim().split('.').map((p) => parseInt(p, 10) || 0);
+
+      const isNewer = rMaj > cMaj || (rMaj === cMaj && rMin > cMin) || (rMaj === cMaj && rMin === cMin && rPat > cPat);
+
+      if (isNewer) {
+        let dlUrl = release.html_url;
+        const isAndroid = Boolean(platformBridge.isNativeMobile || (typeof window !== 'undefined' && /android/i.test(navigator.userAgent)));
+        if (isAndroid) {
+          const apk = release.assets?.find((a) => a.name.toLowerCase().endsWith('.apk'));
+          if (apk) dlUrl = apk.browser_download_url;
+        }
+        setUpdateCheckResult(`Yeni sürüm mevcut (${remoteTag})! İndirmek için tıklayın: ${dlUrl}`);
+      } else {
+        setUpdateCheckResult(`En güncel sürümü kullanıyorsunuz (v${__APP_VERSION__}).`);
+      }
+    } catch (_e) {
+      setUpdateCheckResult('Ağ hatası: Güncelleme kontrol edilemedi.');
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [confirmClearNotes, setConfirmClearNotes] = useState(false);
   const [folderProgress, setFolderProgress] = useState<string | null>(null);
@@ -1797,6 +1840,55 @@ export function SettingsView({
             </ol>
           </div>
         </div>
+      </section>
+
+      {/* 7. Uygulama Sürümü ve Sistem */}
+      <section className={`rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6 ${isMobile && mobileTab !== 'sistem' ? 'hidden md:block' : 'block'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-slate-100">
+            <Monitor className="h-5 w-5 text-sky-400" />
+            <h2 className="text-base font-semibold">Uygulama Sürümü ve Sistem</h2>
+          </div>
+          <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1 font-mono text-xs font-semibold text-sky-300">
+            v{__APP_VERSION__}
+          </span>
+        </div>
+
+        <p className="mt-1.5 text-sm text-slate-400">
+          Klinik Vaka Simülatörü sürüm kontrolü ve sistem durumu.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void handleCheckForUpdates()}
+            disabled={isCheckingUpdate}
+            className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
+          >
+            {isCheckingUpdate ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {isCheckingUpdate ? 'Kontrol Ediliyor...' : 'Güncellemeleri Kontrol Et'}
+          </button>
+        </div>
+
+        {updateCheckResult && (
+          <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-slate-200 break-all">
+            {updateCheckResult.includes('http') ? (
+              <span>
+                {updateCheckResult.split('http')[0]}
+                <a
+                  href={'http' + updateCheckResult.split('http')[1]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sky-400 underline hover:text-sky-300 font-medium"
+                >
+                  {'http' + updateCheckResult.split('http')[1]}
+                </a>
+              </span>
+            ) : (
+              updateCheckResult
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
