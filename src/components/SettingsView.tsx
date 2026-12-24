@@ -10,6 +10,7 @@ import {
   Database,
   Eye,
   EyeOff,
+  FileUp,
   FolderOpen,
   KeyRound,
   Loader2,
@@ -25,6 +26,15 @@ import {
 import type { DepartmentModePreference } from '../types/case';
 import { db, saveSettings, type StoredSettings } from '../db/database';
 import { parseNoteFile, type ParsedNote } from '../parsers/noteParser';
+import {
+  createDocumentNote,
+  isPdfFile,
+  parseDocumentFile,
+} from '../parsers/documentParser';
+import {
+  extractPdfVisually,
+  type VisualImportProgress,
+} from '../parsers/pdfVisualImporter';
 import {
   HASTA_ZINCIRI,
   HOCA_ZINCIRI,
@@ -81,6 +91,329 @@ const PERMISSION_LABELS: Record<
   },
 };
 
+type PdfMode = 'fast' | 'visual';
+
+interface NoteDraft {
+  fileName: string;
+  department: string;
+  markdown: string;
+  warning: string | null;
+}
+
+const COMMON_DEPARTMENTS = ['Dahiliye', 'Kardiyoloji', 'Pediatri', 'Genel Cerrahi', 'Kadın Doğum', 'Nöroloji'];
+
+const PDF_MODES: readonly { value: PdfMode; label: string; hint: string }[] = [
+  { value: 'fast', label: 'Hızlı Metin Oku (0 API)', hint: 'Düz dijital PDF ve slaytlar için.' },
+  {
+    value: 'visual',
+    label: 'El Yazısı & Çarpı Algıla (Görsel AI)',
+    hint: 'Üzerine not alınmış veya karalanmış slaytlar için. Sayfa görüntüleri Gemini’ye gönderilir.',
+  },
+];
+
+interface DocumentImportCardProps {
+  settings: StoredSettings;
+  departments: string[];
+  onImported: (count: number) => Promise<void>;
+}
+
+function DocumentImportCard({ settings, departments, onImported }: DocumentImportCardProps) {
+  const [department, setDepartment] = useState('');
+  const [pdfMode, setPdfMode] = useState<PdfMode>('fast');
+  const [busyFile, setBusyFile] = useState<string | null>(null);
+  const [progress, setProgress] = useState<VisualImportProgress | null>(null);
+  const [messages, setMessages] = useState<string[]>([]);
+  const [ocrPending, setOcrPending] = useState<{ file: File; department: string }[]>([]);
+  const [drafts, setDrafts] = useState<NoteDraft[]>([]);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const suggestions = Array.from(new Set([...departments, ...COMMON_DEPARTMENTS])).slice(0, 8);
+  const draft = drafts[0];
+  const addMessage = (text: string): void => setMessages((prev) => [...prev, text]);
+  const errorText = (error: unknown): string =>
+    error instanceof Error ? error.message : 'Bilinmeyen hata';
+
+  const readVisually = async (file: File, dept: string, signal: AbortSignal): Promise<void> => {
+    setProgress(null);
+    const result = await extractPdfVisually(file, dept, settings, setProgress, signal);
+    setDrafts((prev) => [
+      ...prev,
+      {
+        fileName: file.name,
+        department: dept,
+        markdown: result.markdown,
+        warning: result.failedRanges.length
+          ? `Şu sayfalar okunamadı: ${result.failedRanges.join(', ')}. Not eksik olabilir.`
+          : null,
+      },
+    ]);
+  };
+
+  const processFiles = async (
+    items: { file: File; department: string }[],
+    mode: PdfMode,
+  ): Promise<void> => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setMessages([]);
+    let saved = 0;
+    try {
+      for (const { file, department: dept } of items) {
+        if (controller.signal.aborted) break;
+        setBusyFile(file.name);
+        setProgress(null);
+        try {
+          if (mode === 'visual' && isPdfFile(file)) {
+            await readVisually(file, dept, controller.signal);
+            setOcrPending((prev) => prev.filter((p) => p.file !== file));
+            continue;
+          }
+          const { note, needsVisualOcr } = await parseDocumentFile(file, dept);
+          if (needsVisualOcr) {
+            setOcrPending((prev) => [...prev, { file, department: dept }]);
+          } else if (note) {
+            await db.notes.put(note);
+            saved += 1;
+            addMessage(
+              `${file.name}: kaydedildi${note.isEligible ? '' : ' (vaka üretimi için içerik kısa)'}.`,
+            );
+          } else {
+            addMessage(`${file.name}: metin bulunamadı.`);
+          }
+        } catch (error) {
+          addMessage(
+            controller.signal.aborted
+              ? `${file.name}: okuma durduruldu.`
+              : `${file.name}: ${errorText(error)}`,
+          );
+        }
+      }
+      if (saved > 0) await onImported(saved);
+    } finally {
+      abortRef.current = null;
+      setBusyFile(null);
+      setProgress(null);
+    }
+  };
+
+  const handlePick = async (): Promise<void> => {
+    const dept = department.trim();
+    if (!dept) return;
+    const files = (await platformBridge.pickDocumentFiles?.()) ?? [];
+    if (files.length === 0) return;
+    await processFiles(files.map((file) => ({ file, department: dept })), pdfMode);
+  };
+
+  const closeDraft = (): void => {
+    setDrafts((prev) => prev.slice(1));
+    setConfirmDiscard(false);
+    setSaveError(null);
+  };
+
+  const saveDraft = async (): Promise<void> => {
+    if (!draft) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await db.notes.put(createDocumentNote(draft.fileName, draft.department, draft.markdown));
+      await onImported(1);
+      addMessage(`${draft.fileName}: not havuza kaydedildi.`);
+      closeDraft();
+    } catch (error) {
+      setSaveError(`Kaydedilemedi: ${errorText(error)}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const percent = progress
+    ? Math.round((progress.processedPages / Math.max(1, progress.totalPages)) * 100)
+    : 0;
+
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+      <div className="flex items-center gap-2.5 text-slate-100">
+        <FileUp className="h-5 w-5 shrink-0 text-emerald-400" />
+        <h2 className="text-base font-semibold">Ders Notu / Slayt Yükle (.pdf, .pptx, .docx, .md, .txt)</h2>
+      </div>
+
+      <label htmlFor="doc-department" className="mt-4 block text-xs text-slate-400">
+        Ders / Branş Adı
+      </label>
+      <input
+        id="doc-department"
+        value={department}
+        onChange={(e) => setDepartment(e.target.value)}
+        placeholder="ör. Kardiyoloji"
+        className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+      />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {suggestions.map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => setDepartment(name)}
+            aria-pressed={department === name}
+            className={`rounded-lg border px-2.5 py-1 text-xs ${
+              department === name
+                ? 'border-emerald-600 bg-emerald-950/60 text-emerald-200'
+                : 'border-slate-700 bg-slate-800 text-slate-300 hover:text-slate-100'
+            }`}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+
+      <fieldset className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <legend className="mb-1.5 text-xs text-slate-400">PDF Okuma Modu</legend>
+        {PDF_MODES.map((mode) => (
+          <label
+            key={mode.value}
+            className={`flex cursor-pointer gap-2.5 rounded-xl border p-3 ${
+              pdfMode === mode.value ? 'border-sky-600 bg-sky-950/30' : 'border-slate-800 bg-slate-950/60'
+            }`}
+          >
+            <input
+              type="radio"
+              name="pdf-mode"
+              checked={pdfMode === mode.value}
+              onChange={() => setPdfMode(mode.value)}
+              className="mt-0.5 accent-sky-500"
+            />
+            <span>
+              <span className="block text-sm font-medium text-slate-100">{mode.label}</span>
+              <span className="text-xs text-slate-400">{mode.hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      <p className="mt-3 text-xs text-slate-400">
+        Samsung Notes / Goodnotes kullananlar notu PDF olarak dışa aktarıp &ldquo;El Yazısı &amp; Çarpı Algıla&rdquo; moduyla yükleyebilir.
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handlePick()}
+          disabled={busyFile !== null || !department.trim()}
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+        >
+          {busyFile ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
+          Dosya Seç
+        </button>
+        {!department.trim() && <span className="text-xs text-amber-300">Önce ders adını yaz.</span>}
+        {busyFile && (
+          <button
+            type="button"
+            onClick={() => abortRef.current?.abort()}
+            className="rounded-xl border border-rose-700 bg-rose-950/60 px-4 py-2.5 text-sm text-rose-200"
+          >
+            Durdur
+          </button>
+        )}
+      </div>
+
+      {busyFile && (
+        <div className="mt-3 text-xs text-sky-200" role="status">
+          <p className="break-all">
+            {progress
+              ? `Paket ${Math.min(progress.currentBatch + 1, progress.totalBatches)}/${progress.totalBatches} — ${progress.processedPages}/${progress.totalPages} sayfa okundu (${busyFile})`
+              : `Okunuyor: ${busyFile}`}
+          </p>
+          {progress && (
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full bg-sky-500 transition-all" style={{ width: `${percent}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {ocrPending.map((item) => (
+        <div
+          key={`${item.department}/${item.file.name}`}
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-800/60 bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-200"
+        >
+          <span className="break-all">{item.file.name}: PDF’ten yeterli metin çıkmadı.</span>
+          <button
+            type="button"
+            disabled={busyFile !== null}
+            onClick={() => void processFiles([item], 'visual')}
+            className="rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white disabled:opacity-50"
+          >
+            Görsel AI ile Oku
+          </button>
+        </div>
+      ))}
+
+      {messages.length > 0 && (
+        <ul className="mt-3 space-y-1 break-all text-xs text-slate-300" role="status">
+          {messages.map((text, i) => (
+            <li key={i}>{text}</li>
+          ))}
+        </ul>
+      )}
+
+      {draft && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Önizle ve düzenle"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3"
+          style={{
+            paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          <div className="flex h-full max-h-[44rem] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4">
+            <h3 className="break-all text-base font-semibold text-slate-100">Önizle &amp; Düzenle: {draft.fileName}</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              {draft.department}
+              {drafts.length > 1 && `, sırada ${drafts.length - 1} not daha`}. Özellikle dozları, sayıları ve atlanması gereken yerleri kontrol et.
+            </p>
+            {draft.warning && <p className="mt-2 text-xs text-amber-300">{draft.warning}</p>}
+            <textarea
+              value={draft.markdown}
+              onChange={(e) =>
+                setDrafts((prev) =>
+                  prev.map((d, i) => (i === 0 ? { ...d, markdown: e.target.value } : d)),
+                )
+              }
+              aria-label="Çıkarılan not"
+              className="mt-3 min-h-0 flex-1 resize-none rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm leading-relaxed text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+            {saveError && <p className="mt-2 text-xs text-rose-300">{saveError}</p>}
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => (confirmDiscard ? closeDraft() : setConfirmDiscard(true))}
+                onBlur={() => setConfirmDiscard(false)}
+                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-slate-300"
+              >
+                {confirmDiscard ? 'Emin misin? Taslak silinecek' : 'Vazgeç'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveDraft()}
+                disabled={isSaving || !draft.markdown.trim()}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                Notu Havuza Kaydet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function SettingsView({
   settings,
   notes,
@@ -92,6 +425,7 @@ export function SettingsView({
   onGoHome,
 }: SettingsViewProps) {
   const isDesktop = Boolean(platformBridge.isDesktop);
+  const isMobile = Boolean(platformBridge.isNativeMobile);
 
   const [apiKeyInput, setApiKeyInput] = useState(settings.geminiApiKey);
   const [showKey, setShowKey] = useState(false);
@@ -127,6 +461,23 @@ export function SettingsView({
       active = false;
     };
   }, [isDesktop]);
+
+  useEffect(() => {
+    let active = true;
+    void platformBridge.refreshNotificationPermission?.().then((state) => {
+      if (active) setNotifPermission(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDocumentsImported = async (count: number): Promise<void> => {
+    if (!settings.notesDirectory) {
+      onSettingsChange(await saveSettings({ notesDirectory: `${count} ders notu yüklendi` }));
+    }
+    await onNotesChange();
+  };
 
   const eligibleCount = useMemo(
     () =>
@@ -357,10 +708,12 @@ export function SettingsView({
     const result = await platformBridge.requestNotificationPermission();
     setNotifPermission(result);
     if (result === 'granted') {
-      setNotifNotice('Tarayıcı bildirim izni onaylandı.');
+      setNotifNotice(`${isMobile ? 'Android' : 'Tarayıcı'} bildirim izni onaylandı.`);
     } else if (result === 'denied') {
       setNotifNotice(
-        'Tarayıcı bildirimi engellendi. Sekme açıkken uygulama içi bildirim bannerı yine de çalışacaktır.',
+        isMobile
+          ? 'Bildirim engellendi. Android Ayarlar > Uygulamalar bölümünden bildirimlere izin ver.'
+          : 'Tarayıcı bildirimi engellendi. Sekme açıkken uygulama içi bildirim bannerı yine de çalışacaktır.',
       );
     }
   };
@@ -396,7 +749,15 @@ export function SettingsView({
     setNotifNotice(`${nextSchedule.length} rastgele bildirim zamanı yeniden planlandı.`);
   };
 
-  const handleSendTestNotification = (): void => {
+  const handleSendTestNotification = async (): Promise<void> => {
+    if (isMobile) {
+      const state = await platformBridge.requestNotificationPermission();
+      setNotifPermission(state);
+      if (state !== 'granted') {
+        setNotifNotice('Test için önce Android bildirim izni ver.');
+        return;
+      }
+    }
     platformBridge.sendNotification(
       'Yeni Hasta Geldi! (Test)',
       'Bildirim sistemi sorunsuz çalışıyor. Tıklayarak vakayı başlatabilirsin.',
@@ -580,28 +941,38 @@ export function SettingsView({
         )}
       </section>
 
+      <DocumentImportCard
+        settings={settings}
+        departments={departmentStats.map(([dept]) => dept)}
+        onImported={handleDocumentsImported}
+      />
+
       {/* 2. Ders Notları Klasörü */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-slate-100">
             <FolderOpen className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-base font-semibold">Ders Notları Klasörü (.md)</h2>
+            <h2 className="text-base font-semibold">
+              {isMobile ? 'Ders Notu Havuzu' : 'Ders Notları Klasörü (.md)'}
+            </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handlePickFolder()}
-              disabled={isImporting}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {isImporting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FolderOpen className="h-4 w-4" />
-              )}
-              Not Klasörü Yükle (.md)
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={() => void handlePickFolder()}
+                disabled={isImporting}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {isImporting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FolderOpen className="h-4 w-4" />
+                )}
+                Not Klasörü Yükle (.md)
+              </button>
+            )}
 
             {notes.length > 0 && (
               <button
@@ -621,9 +992,11 @@ export function SettingsView({
           </div>
         </div>
 
-        <p className="mt-1.5 text-sm text-slate-400">
-          Alt klasör adları branş olarak algılanır (ör. <span className="font-mono text-slate-300">Kardiyoloji/Aritmiler.md</span>). Yeterli klinik içeriğe sahip notlar vaka üretimine dahil edilir.
-        </p>
+        {!isMobile && (
+          <p className="mt-1.5 text-sm text-slate-400">
+            Alt klasör adları branş olarak algılanır (ör. <span className="font-mono text-slate-300">Kardiyoloji/Aritmiler.md</span>). Yeterli klinik içeriğe sahip notlar vaka üretimine dahil edilir.
+          </p>
+        )}
 
         {importNotice && (
           <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-200">
@@ -633,7 +1006,7 @@ export function SettingsView({
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-            <p className="text-xs text-slate-400">Toplam .md Dosyası</p>
+            <p className="text-xs text-slate-400">Toplam Not</p>
             <p className="mt-1 text-2xl font-semibold text-slate-100">{notes.length}</p>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
@@ -843,7 +1216,7 @@ export function SettingsView({
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400">Tarayıcı İzni:</span>
+              <span className="text-slate-400">{isMobile ? 'Android Bildirim İzni:' : 'Tarayıcı İzni:'}</span>
               <span className={`rounded-md border px-2 py-0.5 font-medium ${permBadge.classes}`}>
                 {permBadge.text}
               </span>
@@ -862,7 +1235,7 @@ export function SettingsView({
             )}
             <button
               type="button"
-              onClick={handleSendTestNotification}
+              onClick={() => void handleSendTestNotification()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
             >
               <Send className="h-3.5 w-3.5" />

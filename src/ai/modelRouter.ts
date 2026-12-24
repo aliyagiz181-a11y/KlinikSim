@@ -38,6 +38,8 @@ export interface GenerateRequest {
   chain: ChainName;
   /** Tek istem ya da çok turlu sohbet geçmişi. */
   prompt: string | Content[];
+  /** Yalnızca hoca zinciri: istemle birlikte gönderilen görseller. */
+  images?: Array<{ mimeType: string; base64Data: string }>;
   systemInstruction?: string;
   useSearch?: boolean;
   /** Ayarlardaki özel zincir; verilmezse varsayılan kullanılır. */
@@ -112,9 +114,22 @@ function canRetryWithoutSearch(e: unknown): boolean {
 function buildContents(
   prompt: string | Content[],
   gemmaSystem: string | undefined,
+  images: GenerateRequest['images'],
 ): Content[] {
   const contents: Content[] =
     typeof prompt === 'string' ? [{ role: 'user', parts: [{ text: prompt }] }] : [...prompt];
+  if (images?.length) {
+    const parts = images.map(({ mimeType, base64Data }) => ({
+      inlineData: { mimeType, data: base64Data.replace(/^data:[^,]*;base64,/, '') },
+    }));
+    // Görseller son kullanıcı turuna eklenir; yoksa yeni tur açılır. Girdi değiştirilmez.
+    const last = contents[contents.length - 1];
+    if (last && (last.role ?? 'user') === 'user') {
+      contents[contents.length - 1] = { ...last, parts: [...(last.parts ?? []), ...parts] };
+    } else {
+      contents.push({ role: 'user', parts });
+    }
+  }
   if (!gemmaSystem) return contents;
 
   const prefix = { text: `[SİSTEM ROLÜ VE TALİMATLARI]\n${gemmaSystem}\n[TALİMAT SONU]\n\n` };
@@ -147,7 +162,11 @@ async function callModel(
 
   const response = await ai.models.generateContent({
     model,
-    contents: buildContents(req.prompt, isGemma ? req.systemInstruction : undefined),
+    contents: buildContents(
+      req.prompt,
+      isGemma ? req.systemInstruction : undefined,
+      req.chain === 'teacher' ? req.images : undefined,
+    ),
     config,
   });
 

@@ -15,6 +15,10 @@ release/
 .env.local
 *.local
 
+android/app/build/
+android/.gradle/
+android/build/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

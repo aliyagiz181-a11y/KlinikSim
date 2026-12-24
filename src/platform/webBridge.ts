@@ -165,6 +165,35 @@ async function pickMarkdownFolder(): Promise<PickedMarkdownFile[]> {
   return pickViaHiddenInput();
 }
 
+// MIME türleri, uzantı filtresini tanımayan Android WebView'ler için eklenir.
+const DOCUMENT_ACCEPT = [
+  '.md,.txt,.pdf,.docx,.pptx',
+  'text/markdown,text/plain,application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+].join(',');
+
+export function pickDocumentFiles(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = DOCUMENT_ACCEPT;
+    input.style.display = 'none';
+
+    const finish = (files: File[]): void => {
+      input.remove();
+      resolve(files);
+    };
+    // Odak olayına güvenilmez: Android'de büyük dosyalar 'change'i geciktirebilir.
+    input.addEventListener('change', () => finish(Array.from(input.files ?? [])));
+    input.addEventListener('cancel', () => finish([]));
+
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
 function getNotificationPermission(): NotificationPermissionState {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
@@ -262,6 +291,7 @@ function scheduleNotifications(
 
 export const webBridge: PlatformBridge = {
   pickMarkdownFolder,
+  pickDocumentFiles,
   getNotificationPermission,
   requestNotificationPermission,
   sendNotification,

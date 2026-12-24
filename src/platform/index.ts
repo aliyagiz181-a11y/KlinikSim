@@ -1,5 +1,7 @@
 // src/platform/index.ts
+import { Capacitor } from '@capacitor/core';
 import type { PlatformBridge } from './bridge';
+import { capacitorBridge } from './capacitorBridge';
 import { electronBridge } from './electronBridge';
 import { webBridge } from './webBridge';
 
@@ -8,4 +10,6 @@ const isElectronDesktop =
 
 export const platformBridge: PlatformBridge = isElectronDesktop
   ? electronBridge
-  : webBridge;
+  : Capacitor.isNativePlatform()
+    ? capacitorBridge
+    : webBridge;

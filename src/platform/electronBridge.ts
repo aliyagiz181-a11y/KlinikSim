@@ -6,6 +6,7 @@ import type {
   PickedMarkdownFile,
   PlatformBridge,
 } from './bridge';
+import { pickDocumentFiles } from './webBridge';
 
 let unsubscribeTrigger: (() => void) | null = null;
 let unsubscribeClick: (() => void) | null = null;
@@ -132,6 +133,7 @@ async function setAutoLaunch(enabled: boolean): Promise<void> {
 export const electronBridge: PlatformBridge = {
   isDesktop: true,
   pickMarkdownFolder,
+  pickDocumentFiles,
   getNotificationPermission,
   requestNotificationPermission,
   sendNotification,

@@ -25,6 +25,11 @@ export interface NotificationCallbacks {
 
 export interface PlatformBridge {
   isDesktop?: boolean;
+  isNativeMobile?: boolean;
+  /** Tekli/çoklu ders dosyası seçimi; tüm platformlarda bulunur. */
+  pickDocumentFiles?(): Promise<File[]>;
+  /** İzni sormadan güncel durumu okur (yalnızca yerel mobil). */
+  refreshNotificationPermission?(): Promise<NotificationPermissionState>;
   pickMarkdownFolder(): Promise<PickedMarkdownFile[]>;
   getNotificationPermission(): NotificationPermissionState;
   requestNotificationPermission(): Promise<NotificationPermissionState>;
