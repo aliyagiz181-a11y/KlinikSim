@@ -71,8 +71,10 @@ export function DiagnosisModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm max-md:items-end max-md:p-0">
+      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl max-md:rounded-t-3xl max-md:rounded-b-none max-md:max-h-[90vh] max-md:overflow-y-auto max-md:pb-safe">
+        {/* Mobile Handle Bar */}
+        <div className="mx-auto mt-2 h-1.5 w-12 rounded-full bg-slate-700 md:hidden shrink-0" />
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2 text-slate-100">
             <ClipboardCheck className="h-5 w-5 text-emerald-400"/>

@@ -37,8 +37,10 @@ export function OnboardingModal({ isOpen, onClose, onGoToSettings }: OnboardingM
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="relative w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8 text-slate-100 max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm max-md:items-end max-md:p-0">
+      <div className="relative w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8 text-slate-100 max-h-[90vh] flex flex-col max-md:rounded-t-3xl max-md:rounded-b-none max-md:max-h-[90dvh] max-md:p-5 max-md:border-x-0 max-md:border-b-0 max-md:pb-safe">
+        {/* Mobile Handle Bar */}
+        <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-slate-700 md:hidden shrink-0" />
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">

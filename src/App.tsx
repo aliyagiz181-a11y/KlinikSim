@@ -77,7 +77,7 @@ function formatDate(ts: number): string {
 }
 
 export function App() {
-  const [isLoading, setIsLoading] = useState(true);
+  const [_isLoading, setIsLoading] = useState(true);
   const [view, setView] = useState<AppView>('home');
 
   const [settings, setSettings] = useState<StoredSettings | null>(null);
@@ -451,7 +451,7 @@ export function App() {
     }
   };
 
-  if (isLoading || !settings) {
+  if (_isLoading || !settings) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
         <div className="flex items-center gap-2.5 text-sm">
@@ -463,7 +463,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="h-[100dvh] flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
       <UpdateBanner />
       <OnboardingModal
         isOpen={isOnboardingOpen}
@@ -476,8 +476,8 @@ export function App() {
         onGoToSettings={() => setView('settings')}
       />
 
-      {/* Üst Navigasyon */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur">
+      {/* Masaüstü Üst Navigasyon */}
+      <header className="hidden md:block sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur shrink-0">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <button
             type="button"
@@ -533,9 +533,37 @@ export function App() {
         </div>
       </header>
 
+      {/* Mobil Üst Bar */}
+      <header className="flex md:hidden shrink-0 items-center justify-between px-4 h-14 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md pt-[env(safe-area-inset-top)] z-30">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-600/20 text-sky-400">
+            <Stethoscope className="h-4 w-4" />
+          </div>
+          <div>
+            <span className="block text-xs font-semibold text-slate-100">
+              {view === 'home'
+                ? 'Ana Ekran'
+                : view === 'settings'
+                  ? 'Ayarlar'
+                  : view === 'case'
+                    ? 'Aktif Vaka'
+                    : 'Değerlendirme Karnesi'}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsOnboardingOpen(true)}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-xs font-medium text-slate-300 hover:bg-slate-800"
+          aria-label="Rehber"
+        >
+          ?
+        </button>
+      </header>
+
       {/* Uygulama İçi Bildirim Bannerı */}
       {incomingBanner && (
-        <div className="border-b border-emerald-800/70 bg-emerald-950/70 backdrop-blur">
+        <div className="border-b border-emerald-800/70 bg-emerald-950/70 backdrop-blur shrink-0 z-20">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
             <div className="flex items-center gap-2.5 text-emerald-100">
               <Bell className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -568,7 +596,7 @@ export function App() {
       )}
 
       {/* İçerik Alanı */}
-      <main className="mx-auto max-w-6xl px-4 py-4">
+      <main className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 max-w-6xl w-full mx-auto">
         {/* İlk Kurulum Yönlendirme Uyarısı */}
         {!isReady && view !== 'settings' && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">
@@ -973,6 +1001,57 @@ export function App() {
           </div>
         )}
       </main>
+
+      {/* Mobil Sabit Alt Sekme Çubuğu */}
+      <nav className="flex md:hidden shrink-0 items-center justify-around border-t border-slate-800 bg-slate-950/90 backdrop-blur-xl px-2 py-2 pb-safe z-30">
+        <button
+          type="button"
+          onClick={() => setView('home')}
+          className={`flex flex-col items-center justify-center min-h-[44px] min-w-[64px] rounded-xl px-2 py-1 transition ${
+            view === 'home' ? 'text-sky-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Home className="h-5 w-5" />
+          <span className="text-[10px] mt-1">Ana Ekran</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (activeSessionId) {
+              setView('case');
+            } else {
+              void handleStartNewCase({ preferPool: true });
+            }
+          }}
+          className={`flex flex-col items-center justify-center min-h-[44px] min-w-[64px] rounded-xl px-2 py-1 transition ${
+            view === 'case' || isGenerating ? 'text-emerald-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Stethoscope className="h-5 w-5" />
+          <span className="text-[10px] mt-1">Vaka</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView('home')}
+          className="flex flex-col items-center justify-center min-h-[44px] min-w-[64px] rounded-xl px-2 py-1 text-slate-400 hover:text-slate-200 transition"
+        >
+          <History className="h-5 w-5" />
+          <span className="text-[10px] mt-1">Geçmiş</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView('settings')}
+          className={`flex flex-col items-center justify-center min-h-[44px] min-w-[64px] rounded-xl px-2 py-1 transition ${
+            view === 'settings' ? 'text-sky-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Settings className="h-5 w-5" />
+          <span className="text-[10px] mt-1">Ayarlar</span>
+        </button>
+      </nav>
     </div>
   );
 }

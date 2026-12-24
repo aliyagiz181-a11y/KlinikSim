@@ -615,11 +615,14 @@ export function CaseWorkspace({
         )}
       </div>
 
-      {/* Mobil Vaka Defteri Çekmecesi */}
+      {/* Mobil Vaka Defteri Bottom Sheet */}
       {!isOralQuiz && showNotebookMobile && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/75 backdrop-blur-sm lg:hidden">
-          <div className="h-full w-full max-w-sm border-l border-slate-800 bg-slate-900 shadow-2xl">
-            {renderNotebookList()}
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/75 backdrop-blur-sm lg:hidden">
+          <div className="w-full max-h-[82vh] rounded-t-3xl border-t border-slate-800 bg-slate-900 shadow-2xl flex flex-col pb-safe">
+            <div className="mx-auto mt-2 h-1.5 w-12 rounded-full bg-slate-700 shrink-0" />
+            <div className="flex-1 overflow-y-auto">
+              {renderNotebookList()}
+            </div>
           </div>
         </div>
       )}

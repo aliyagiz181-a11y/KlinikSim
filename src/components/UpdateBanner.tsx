@@ -78,20 +78,17 @@ export function UpdateBanner() {
   if (!updateInfo || dismissed) return null;
 
   return (
-    <div className="bg-gradient-to-r from-sky-900 via-sky-800 to-indigo-900 text-white px-4 py-2.5 text-xs sm:text-sm shadow-md border-b border-sky-700/50 flex flex-wrap items-center justify-between gap-3 z-40 relative">
-      <div className="flex items-center gap-2">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/30 text-sky-200 font-bold">
-          <ArrowDownToLine className="h-3.5 w-3.5" />
+    <div className="bg-gradient-to-r from-sky-900 via-sky-800 to-indigo-900 text-white px-3 py-2 text-xs shadow-md border-b border-sky-700/50 flex items-center justify-between gap-2 z-40 relative">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-500/30 text-sky-200 font-bold">
+          <ArrowDownToLine className="h-3 w-3" />
         </span>
-        <div>
-          <span className="font-semibold">Yeni sürüm hazır ({updateInfo.version})!</span>
-          <span className="hidden sm:inline text-sky-200 ml-2">
-            — İndirilen kurulumu çalıştırmadan önce sistem tepsisinden uygulamayı kapatırsan eski verilerin silinmeden üzerine kurulur.
-          </span>
-        </div>
+        <span className="font-semibold truncate">
+          Yeni sürüm hazır ({updateInfo.version})!
+        </span>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
         <a
           href={window.electronAPI?.openExternal ? '#' : updateInfo.url}
           onClick={(e) => {
@@ -102,14 +99,14 @@ export function UpdateBanner() {
           }}
           target="_blank"
           rel="noopener noreferrer"
-          className="rounded-lg bg-white px-3 py-1.5 font-semibold text-sky-950 transition hover:bg-sky-100 shadow-sm"
+          className="rounded-md bg-white px-2.5 py-1 font-semibold text-sky-950 transition hover:bg-sky-100 shadow-sm text-xs"
         >
-          İndir ve Güncelle
+          Güncelle
         </a>
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="rounded-lg p-1 text-sky-200 hover:bg-sky-800/60 hover:text-white transition"
+          className="rounded-md p-1 text-sky-200 hover:bg-sky-800/60 hover:text-white transition"
           aria-label="Kapat"
         >
           <X className="h-4 w-4" />

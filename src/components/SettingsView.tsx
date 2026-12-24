@@ -552,6 +552,7 @@ export function SettingsView({
   const [keySavedNotice, setKeySavedNotice] = useState(false);
 
   const [isImporting, setIsImporting] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'slaytlar' | 'brans_havuz' | 'sistem'>('slaytlar');
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [confirmClearNotes, setConfirmClearNotes] = useState(false);
   const [folderProgress, setFolderProgress] = useState<string | null>(null);
@@ -993,6 +994,36 @@ export function SettingsView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-12">
+      {/* Mobil Segmented Pill Bar */}
+      <div className="sticky top-0 z-25 flex gap-1 rounded-2xl bg-slate-900/90 p-1.5 backdrop-blur-md border border-slate-800 md:hidden shadow-lg">
+        <button
+          type="button"
+          onClick={() => setMobileTab('slaytlar')}
+          className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
+            mobileTab === 'slaytlar' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Slaytlar
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('brans_havuz')}
+          className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
+            mobileTab === 'brans_havuz' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Branş & Havuz
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('sistem')}
+          className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
+            mobileTab === 'sistem' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Sistem
+        </button>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-100">Ayarlar</h1>
