@@ -294,8 +294,14 @@ const isIOSWeb =
   (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
+const isStandalonePWA =
+  typeof window !== 'undefined' &&
+  (window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true);
+
 export const webBridge: PlatformBridge = {
   isIOSWeb,
+  isStandalonePWA,
   pickMarkdownFolder,
   pickDocumentFiles,
   getNotificationPermission,

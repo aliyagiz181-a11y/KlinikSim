@@ -19,6 +19,11 @@ android/app/build/
 android/.gradle/
 android/build/
 
+*.keystore
+*.jks
+*.p12
+*.pem
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -49,6 +49,7 @@ import {
 import type { NotificationPermissionState } from '../platform/bridge';
 import { formatScheduleTime, generateRandomSchedule } from '../platform/scheduler';
 import { platformBridge } from '../platform';
+import { exportDatabaseToJson, importDatabaseFromJson } from '../utils/backup';
 
 export interface SettingsViewProps {
   settings: StoredSettings;
@@ -59,6 +60,7 @@ export interface SettingsViewProps {
   onNotesChange: () => Promise<void>;
   onTestNotification?: () => void;
   onGoHome?: () => void;
+  onOpenOnboarding?: () => void;
 }
 
 const MODE_OPTIONS: readonly { value: DepartmentModePreference; label: string }[] = [
@@ -423,6 +425,7 @@ export function SettingsView({
   onNotesChange,
   onTestNotification,
   onGoHome,
+  onOpenOnboarding,
 }: SettingsViewProps) {
   const isDesktop = Boolean(platformBridge.isDesktop);
   const isMobile = Boolean(platformBridge.isNativeMobile);
@@ -438,6 +441,47 @@ export function SettingsView({
   const [isImporting, setIsImporting] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [confirmClearNotes, setConfirmClearNotes] = useState(false);
+
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
+  const handleDownloadBackup = async () => {
+    setIsBackingUp(true);
+    setBackupNotice(null);
+    try {
+      await exportDatabaseToJson();
+      setBackupNotice('Yedek dosyası başarıyla indirildi.');
+    } catch (error) {
+      setBackupNotice(`Yedek alınırken hata oluştu: ${error instanceof Error ? error.message : 'Bilinmeyen hata'}`);
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (!window.confirm('Mevcut verileriniz yedek dosyasındaki verilerle değiştirilecek. Onaylıyor musunuz?')) return;
+      setIsRestoring(true);
+      setBackupNotice(null);
+      try {
+        const res = await importDatabaseFromJson(file);
+        setBackupNotice(`Geri yükleme başarılı! ${res.notesCount} not, ${res.casesCount} vaka yüklendi.`);
+        await onNotesChange();
+        window.location.reload();
+      } catch (error) {
+        setBackupNotice(`Geri yükleme hatası: ${error instanceof Error ? error.message : 'Bilinmeyen hata'}`);
+      } finally {
+        setIsRestoring(false);
+      }
+    };
+    input.click();
+  };
 
   const [isFillingPool, setIsFillingPool] = useState(false);
   const [poolProgress, setPoolProgress] = useState<PoolFillProgress | null>(null);
@@ -811,15 +855,26 @@ export function SettingsView({
             API anahtarını, ders notu klasörünü, vaka havuzunu ve bildirimleri yapılandır.
           </p>
         </div>
-        {isReady && onGoHome && (
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500"
-          >
-            Ana Panele Geç
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {onOpenOnboarding && (
+            <button
+              type="button"
+              onClick={onOpenOnboarding}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              Kurulum Rehberini Aç
+            </button>
+          )}
+          {isReady && onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500"
+            >
+              Ana Panele Geç
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 1. Gemini API Anahtarı */}
@@ -949,125 +1004,166 @@ export function SettingsView({
       />
 
       {/* 2. Ders Notları Klasörü */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-slate-100">
-            <FolderOpen className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-base font-semibold">
-              {isMobile || isIOSWeb ? 'Ders Notu Havuzu' : 'Ders Notları Klasörü (.md)'}
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!isMobile && !isIOSWeb && (
-              <button
-                type="button"
-                onClick={() => void handlePickFolder()}
-                disabled={isImporting}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
-              >
-                {isImporting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <FolderOpen className="h-4 w-4" />
-                )}
-                Not Klasörü Yükle (.md)
-              </button>
-            )}
-
-            {notes.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void handleClearNotes()}
-                onBlur={() => setConfirmClearNotes(false)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
-                  confirmClearNotes
-                    ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-500'
-                    : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-700 hover:text-rose-300'
-                }`}
-              >
-                <Trash2 className="h-4 w-4" />
-                {confirmClearNotes ? 'Emin misin? Tıkla ve Sil' : 'Notları Temizle'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {!isMobile && !isIOSWeb && (
-          <p className="mt-1.5 text-sm text-slate-400">
-            Alt klasör adları branş olarak algılanır (ör. <span className="font-mono text-slate-300">Kardiyoloji/Aritmiler.md</span>). Yeterli klinik içeriğe sahip notlar vaka üretimine dahil edilir.
-          </p>
-        )}
-
-        {importNotice && (
-          <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-200">
-            {importNotice}
-          </div>
-        )}
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-            <p className="text-xs text-slate-400">Toplam Not</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-100">{notes.length}</p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-            <p className="text-xs text-slate-400">Aktif Uygun Not</p>
-            <p className="mt-1 text-2xl font-semibold text-emerald-400">{eligibleCount}</p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-            <p className="text-xs text-slate-400">Algılanan Branş</p>
-            <p className="mt-1 text-2xl font-semibold text-sky-400">{departmentStats.length}</p>
-          </div>
-        </div>
-
-        {departmentStats.length > 0 && (
-          <div className="mt-4">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
-              Branş Dağılımı &amp; Vaka Modu Tercihi
-            </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {departmentStats.map(([dept, stat]) => {
-                const currentMode: DepartmentModePreference =
-                  settings.departmentModes[dept] ?? 'auto';
-                const isExcluded = currentMode === 'exclude';
-                return (
-                  <div
-                    key={dept}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
-                      isExcluded
-                        ? 'border-slate-800/70 bg-slate-950/40 text-slate-500'
-                        : 'border-slate-700/80 bg-slate-800/60 text-slate-200'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <span className={`block truncate font-medium ${isExcluded ? 'line-through' : ''}`}>
-                        {dept}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        {stat.eligible}/{stat.total} uygun not
-                      </span>
-                    </div>
-                    <select
-                      aria-label={`${dept} vaka modu`}
-                      value={currentMode}
-                      onChange={(e) =>
-                        void handleDepartmentModeChange(
-                          dept,
-                          e.target.value as DepartmentModePreference,
-                        )
-                      }
-                      className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none"
-                    >
-                      {MODE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
+      {!isIOSWeb && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-slate-100">
+              <FolderOpen className="h-5 w-5 text-emerald-400" />
+              <h2 className="text-base font-semibold">
+                {isMobile ? 'Ders Notu Havuzu' : 'Ders Notları Klasörü (.md)'}
+              </h2>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!isMobile && (
+                <button
+                  type="button"
+                  onClick={() => void handlePickFolder()}
+                  disabled={isImporting}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {isImporting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FolderOpen className="h-4 w-4" />
+                  )}
+                  Not Klasörü Yükle (.md)
+                </button>
+              )}
+
+              {notes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleClearNotes()}
+                  onBlur={() => setConfirmClearNotes(false)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
+                    confirmClearNotes
+                      ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-500'
+                      : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-700 hover:text-rose-300'
+                  }`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {confirmClearNotes ? 'Emin misin? Tıkla ve Sil' : 'Notları Temizle'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isMobile && (
+            <p className="mt-1.5 text-sm text-slate-400">
+              Alt klasör adları branş olarak algılanır (ör. <span className="font-mono text-slate-300">Kardiyoloji/Aritmiler.md</span>). Yeterli klinik içeriğe sahip notlar vaka üretimine dahil edilir.
+            </p>
+          )}
+
+          {importNotice && (
+            <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-200">
+              {importNotice}
+            </div>
+          )}
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <p className="text-xs text-slate-400">Toplam Not</p>
+              <p className="mt-1 text-2xl font-semibold text-slate-100">{notes.length}</p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <p className="text-xs text-slate-400">Aktif Uygun Not</p>
+              <p className="mt-1 text-2xl font-semibold text-emerald-400">{eligibleCount}</p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <p className="text-xs text-slate-400">Algılanan Branş</p>
+              <p className="mt-1 text-2xl font-semibold text-sky-400">{departmentStats.length}</p>
+            </div>
+          </div>
+
+          {departmentStats.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
+                Branş Dağılımı &amp; Vaka Modu Tercihi
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {departmentStats.map(([dept, stat]) => {
+                  const currentMode: DepartmentModePreference =
+                    settings.departmentModes[dept] ?? 'auto';
+                  const isExcluded = currentMode === 'exclude';
+                  return (
+                    <div
+                      key={dept}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                        isExcluded
+                          ? 'border-slate-800/70 bg-slate-950/40 text-slate-500'
+                          : 'border-slate-700/80 bg-slate-800/60 text-slate-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className={`block truncate font-medium ${isExcluded ? 'line-through' : ''}`}>
+                          {dept}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {stat.eligible}/{stat.total} uygun not
+                        </span>
+                      </div>
+                      <select
+                        aria-label={`${dept} vaka modu`}
+                        value={currentMode}
+                        onChange={(e) =>
+                          void handleDepartmentModeChange(
+                            dept,
+                            e.target.value as DepartmentModePreference,
+                          )
+                        }
+                        className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none"
+                      >
+                        {MODE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Veri Yedekleme & Geri Yükleme */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+        <div className="flex items-center gap-2.5 text-slate-100">
+          <Database className="h-5 w-5 text-emerald-400" />
+          <h2 className="text-base font-semibold">Veri Yedekleme &amp; Geri Yükleme (.json)</h2>
+        </div>
+        <p className="mt-1.5 text-sm text-slate-400">
+          Cihaz değiştirirken veya iPhone tarayıcı temizliğine karşı notlarını sakla. Tüm ders notları, istatistikler ve ayarlar JSON formatında yedeklenir.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void handleDownloadBackup()}
+            disabled={isBackingUp}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-800 border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-100 hover:bg-slate-700 transition disabled:opacity-50"
+          >
+            <ArrowDown className="h-4 w-4 text-emerald-400" />
+            {isBackingUp ? 'Yedek İndiriliyor...' : 'Yedek İndir (.json)'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleRestoreBackup()}
+            disabled={isRestoring}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-800 border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-100 hover:bg-slate-700 transition disabled:opacity-50"
+          >
+            <ArrowUp className="h-4 w-4 text-sky-400" />
+            {isRestoring ? 'Yükleniyor...' : 'Yedekten Geri Yükle'}
+          </button>
+        </div>
+
+        {backupNotice && (
+          <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-slate-200">
+            {backupNotice}
           </div>
         )}
       </section>

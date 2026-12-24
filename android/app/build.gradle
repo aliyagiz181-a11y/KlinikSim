@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
@@ -7,14 +9,51 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+def pkgJsonFile = rootProject.file('../package.json')
+def pkgVersion = "0.1.0"
+def computedVersionCode = 10000
+
+if (pkgJsonFile.exists()) {
+    try {
+        def parsed = new JsonSlurper().parse(pkgJsonFile)
+        if (parsed.version) {
+            pkgVersion = parsed.version
+            def parts = pkgVersion.replace(/^v/, '').split('\\.')
+            def maj = parts.length > 0 ? parts[0] as Integer : 0
+            def min = parts.length > 1 ? parts[1] as Integer : 1
+            def pat = parts.length > 2 ? parts[2] as Integer : 0
+            computedVersionCode = Math.max(1, maj * 10000 + min * 100 + pat)
+        }
+    } catch (Exception e) {
+        logger.info("Failed to parse package.json version, using defaults: " + e.message)
+    }
+}
+
 android {
     namespace = "com.klinikvaka.sim"
     compileSdk = rootProject.ext.compileSdkVersion
+
+    signingConfigs {
+        release {
+            if (System.getenv("ANDROID_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            } else if (file('release.keystore').exists()) {
+                storeFile file('release.keystore')
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: ""
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
     defaultConfig {
         applicationId "com.klinikvaka.sim"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode computedVersionCode
+        versionName pkgVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -26,6 +65,9 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("ANDROID_KEYSTORE_PATH") || file('release.keystore').exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

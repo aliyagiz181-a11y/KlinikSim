@@ -27,6 +27,7 @@ export interface PlatformBridge {
   isDesktop?: boolean;
   isNativeMobile?: boolean;
   isIOSWeb?: boolean;
+  isStandalonePWA?: boolean;
   /** Tekli/çoklu ders dosyası seçimi; tüm platformlarda bulunur. */
   pickDocumentFiles?(): Promise<File[]>;
   /** İzni sormadan güncel durumu okur (yalnızca yerel mobil). */

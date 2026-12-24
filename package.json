@@ -1,7 +1,7 @@
 {
   "name": "spec",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -31,7 +31,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "artifactName": "KlinikSim-Windows-Setup-${version}.${ext}"
     }
   },
   "dependencies": {

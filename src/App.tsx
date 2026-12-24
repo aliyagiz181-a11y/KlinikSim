@@ -46,6 +46,8 @@ import { platformBridge } from './platform';
 import { SettingsView } from './components/SettingsView';
 import { CaseWorkspace } from './components/CaseWorkspace';
 import { EvaluationReport } from './components/EvaluationReport';
+import { UpdateBanner } from './components/UpdateBanner';
+import { OnboardingModal } from './components/OnboardingModal';
 
 type AppView = 'home' | 'settings' | 'case' | 'report';
 type SettingPreference = 'auto' | 'poliklinik' | 'acil_gizli';
@@ -98,6 +100,10 @@ export function App() {
   const [evaluationError, setEvaluationError] = useState<string | null>(null);
 
   const [incomingBanner, setIncomingBanner] = useState<ScheduledNotificationPayload | null>(null);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => {
+    if (typeof localStorage === 'undefined') return false;
+    return !localStorage.getItem('kliniksim_onboarding_seen_v1');
+  });
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -458,6 +464,18 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
+      <UpdateBanner />
+      <OnboardingModal
+        isOpen={isOnboardingOpen}
+        onClose={() => {
+          setIsOnboardingOpen(false);
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('kliniksim_onboarding_seen_v1', 'true');
+          }
+        }}
+        onGoToSettings={() => setView('settings')}
+      />
+
       {/* Üst Navigasyon */}
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
@@ -480,6 +498,13 @@ export function App() {
           </button>
 
           <nav className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsOnboardingOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+            >
+              ? Rehber
+            </button>
             <button
               type="button"
               onClick={() => setView('home')}
@@ -580,6 +605,7 @@ export function App() {
               })
             }
             onGoHome={() => setView('home')}
+            onOpenOnboarding={() => setIsOnboardingOpen(true)}
           />
         )}
 
