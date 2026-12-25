@@ -533,7 +533,7 @@ export function App() {
       </header>
 
       {/* Mobil Üst Bar */}
-      <header className="flex md:hidden shrink-0 items-center justify-between px-4 h-14 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md pt-[env(safe-area-inset-top)] z-30">
+      <header className="flex md:hidden shrink-0 items-center justify-between px-4 py-3 min-h-[56px] border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md pt-[max(env(safe-area-inset-top),0.75rem)] z-30">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-600/20 text-sky-400">
             <Stethoscope className="h-4 w-4" />

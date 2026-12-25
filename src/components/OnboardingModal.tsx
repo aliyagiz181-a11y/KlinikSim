@@ -26,7 +26,7 @@ export function OnboardingModal({ isOpen, onClose, onGoToSettings }: OnboardingM
   const isStandalonePWA = Boolean(platformBridge.isStandalonePWA);
   const isNativeMobile = Boolean(platformBridge.isNativeMobile);
 
-  const totalSteps = 4;
+  const totalSteps = 5;
 
   const handleNext = () => {
     if (step < totalSteps) setStep(step + 1);
@@ -162,9 +162,29 @@ export function OnboardingModal({ isOpen, onClose, onGoToSettings }: OnboardingM
 
           {step === 4 && (
             <div className="space-y-4">
-              <h3 className="text-base font-medium text-slate-100">Adım 4 — Vaka Havuzu &amp; Başlangıç</h3>
+              <h3 className="text-base font-medium text-slate-100">Adım 4 — Hız İpucu: Vaka Havuzu</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Notların yüklendikten sonra vaka havuzu otomatik dolar. 3 farklı modda (Tanı / Müdahale / Hoca Sözlüsü) kliniğe hazır ol!
+                Her seferinde sıfırdan vaka üretilmesini 10–15 saniye beklemek yerine, önceden birkaç vakayı arka planda hazırlayıp havuza doldurabilirsin.
+              </p>
+              <div className="rounded-xl border border-sky-800/60 bg-sky-950/30 p-4 text-xs text-sky-200 space-y-2">
+                <p className="font-semibold text-sky-300 flex items-center gap-2">
+                  <span>⚡</span> Ne Kazandırır?
+                </p>
+                <p className="leading-relaxed">
+                  Havuzda hazır vaka varken yeni vakaya bastığında beklemeden <strong>anında</strong> başlarsın; ders aralarında veya seri tekrar yaparken çok hızlandırır. Ayarlar&apos;daki <strong>Vaka Havuzu</strong> bölümünden (mobilde <strong>Branş &amp; Havuz</strong> sekmesinden) tek tıkla doldurabilirsin.
+                </p>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                💡 İlk denemede doğrudan vaka başlatabilirsin; alıştıktan sonra havuzu doldurmak ciddi zaman kazandırır.
+              </p>
+            </div>
+          )}
+
+          {step === 5 && (
+            <div className="space-y-4">
+              <h3 className="text-base font-medium text-slate-100">Adım 5 — Rastgele Bildirimler &amp; Hazırsın!</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Notların yüklendikten ve vaka havuzun dolduktan sonra 3 farklı modda (Tanı / Müdahale / Hoca Sözlüsü) kliniğe hazır ol!
               </p>
               {!isIOSWeb && (
                 <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300 space-y-1">

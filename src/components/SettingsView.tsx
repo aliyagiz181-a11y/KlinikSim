@@ -195,6 +195,167 @@ function NotePreviewModal({ notes, noticeText, onClose }: NotePreviewModalProps)
   );
 }
 
+function formatDate(ts: number): string {
+  return new Date(ts).toLocaleString('tr-TR', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+interface LoadedSlidesCardProps {
+  notes: ParsedNote[];
+  onNotesChange: () => Promise<void>;
+}
+
+function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
+  const [openDepartments, setOpenDepartments] = useState<Record<string, boolean>>({});
+  const [previewNote, setPreviewNote] = useState<ParsedNote | null>(null);
+  const [previewNotesList, setPreviewNotesList] = useState<ParsedNote[] | null>(null);
+
+  const toggleDept = (dept: string) => {
+    setOpenDepartments((prev) => ({ ...prev, [dept]: !prev[dept] }));
+  };
+
+  const groupedNotes = useMemo(() => {
+    const map = new Map<string, ParsedNote[]>();
+    for (const note of notes) {
+      const list = map.get(note.department) || [];
+      list.push(note);
+      map.set(note.department, list);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [notes]);
+
+  const handleDeleteNote = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!window.confirm('Bu slaytı/notu silmek istediğinize emin misiniz?')) return;
+    await db.notes.delete(id);
+    await onNotesChange();
+  };
+
+  const handleDeleteDept = async (dept: string, deptNotes: ParsedNote[], e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!window.confirm(`"${dept}" branşındaki ${deptNotes.length} notu silmek istediğinize emin misiniz?`)) return;
+    for (const n of deptNotes) {
+      await db.notes.delete(n.id);
+    }
+    await onNotesChange();
+  };
+
+  if (notes.length === 0) {
+    return (
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+        <div className="flex items-center gap-2.5 text-slate-100">
+          <Database className="h-5 w-5 text-sky-400" />
+          <h2 className="text-base font-semibold">Yüklü Slaytlar ve Dersler</h2>
+        </div>
+        <p className="mt-3 text-xs text-slate-400">Henüz slayt yüklenmedi. Yukarıdan ders notu veya slayt ekleyerek başlayın.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="flex items-center gap-2.5 text-slate-100">
+          <Database className="h-5 w-5 text-sky-400" />
+          <h2 className="text-base font-semibold">Yüklü Slaytlar ve Dersler</h2>
+        </div>
+        <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
+          {groupedNotes.length} Ders • {notes.length} Slayt/Not
+        </span>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {groupedNotes.map(([dept, deptNotes]) => {
+          const isOpen = Boolean(openDepartments[dept]);
+          return (
+            <div key={dept} className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
+              <div
+                onClick={() => toggleDept(dept)}
+                className="flex cursor-pointer items-center justify-between p-3.5 hover:bg-slate-800/40 transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-600/20 text-sky-400 text-xs font-bold">
+                    {dept.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-slate-200">{dept}</p>
+                    <p className="text-[11px] text-slate-400">{deptNotes.length} slayt yüklü</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteDept(dept, deptNotes, e)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-950/50 hover:text-rose-400 transition"
+                    title="Dersin tüm notlarını sil"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                  <span className={`text-xs text-slate-400 transition-transform ${isOpen ? 'rotate-90' : ''}`}>
+                    ▶
+                  </span>
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="border-t border-slate-800/80 divide-y divide-slate-800/60 bg-slate-900/40">
+                  {deptNotes.map((note) => (
+                    <div key={note.id} className="flex items-center justify-between gap-3 p-3 pl-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium text-slate-100">{note.title}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {Math.round((note.content.length || 0) / 1000)}k karakter • {formatDate(note.updated_at)}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewNote(note);
+                            setPreviewNotesList(deptNotes);
+                          }}
+                          className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition"
+                        >
+                          Metni Gör
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteNote(note.id, e)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-950/50 hover:text-rose-400 transition"
+                          title="Slaytı sil"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {previewNote && (
+        <NotePreviewModal
+          notes={previewNotesList || [previewNote]}
+          noticeText={`Seçilen Ders: ${previewNote.department}`}
+          onClose={() => {
+            setPreviewNote(null);
+            setPreviewNotesList(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
 interface DocumentImportCardProps {
   settings: StoredSettings;
   departments: string[];
@@ -1089,7 +1250,7 @@ export function SettingsView({
           Sistem
         </button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-100">Ayarlar</h1>
           <p className="mt-1 text-sm text-slate-400">
@@ -1247,6 +1408,8 @@ export function SettingsView({
             departments={departmentStats.map(([dept]) => dept)}
             onImported={handleDocumentsImported}
           />
+
+          <LoadedSlidesCard notes={notes} onNotesChange={onNotesChange} />
 
           {/* 2. Klasör İçe Aktar (Sadece masaüstünde, iOS ve Android'de gizli) */}
           {!isIOSWeb && !isMobile && (
