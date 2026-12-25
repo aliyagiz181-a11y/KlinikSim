@@ -339,6 +339,28 @@ function registerIpcHandlers() {
     notification.show();
   });
 
+  ipcMain.handle('file:saveJson', async (_event, { defaultPath, data }) => {
+    const dialogOptions = {
+      defaultPath: defaultPath || 'kliniksim-yedek.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    };
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showSaveDialog(mainWindow, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions);
+
+    if (result.canceled || !result.filePath) {
+      return { canceled: true };
+    }
+
+    try {
+      fs.writeFileSync(result.filePath, data, 'utf8');
+      return { filePath: result.filePath };
+    } catch (err) {
+      throw new Error(err.message || 'Dosya yazılamadı.');
+    }
+  });
+
   ipcMain.handle('get-auto-launch', () => {
     try {
       return Boolean(app.getLoginItemSettings().openAtLogin);

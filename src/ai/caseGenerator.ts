@@ -69,21 +69,23 @@ export function splitSentences(text: string): string[] {
 
 // ---------- Ağırlıklı Not Seçimi ----------
 
-function getNoteWeight(stat: NoteStat | undefined, now: number): number {
-  if (!stat || stat.attempts === 0) return 3;
-  if (stat.lastScore < 70) return 4;
-  if (stat.lastScore < 85) return 2;
-  if (now - stat.lastAttemptAt <= THREE_DAYS_MS) return 0.5;
-  return 1;
+function getNoteWeight(stat: NoteStat | undefined, now: number, priorityWeakTopics = true): number {
+  if (!stat || stat.attempts === 0) return 2;
+  const isWeak = stat.lastScore < 70 || stat.weakSummary.length > 0;
+  if (stat.lastScore < 70) return priorityWeakTopics ? 15 : 4;
+  if (stat.lastScore < 85) return priorityWeakTopics ? 8 : 2;
+  if (now - stat.lastAttemptAt <= THREE_DAYS_MS) return 0.3;
+  return priorityWeakTopics && isWeak ? 6 : 1;
 }
 
 function pickWeighted(
   candidates: readonly ParsedNote[],
   statsMap: Readonly<Record<string, NoteStat>>,
   now: number,
+  priorityWeakTopics = true,
 ): ParsedNote | null {
   if (candidates.length === 0) return null;
-  const weights = candidates.map((note) => getNoteWeight(statsMap[note.id], now));
+  const weights = candidates.map((note) => getNoteWeight(statsMap[note.id], now, priorityWeakTopics));
   const totalWeight = weights.reduce((acc, w) => acc + w, 0);
   if (totalWeight <= 0) {
     return candidates[Math.floor(Math.random() * candidates.length)] ?? null;
@@ -101,13 +103,14 @@ function pickWeighted(
 
 /**
  * recentNoteIds en yeniden en eskiye sıralı verilmelidir.
- * Ağırlıklı seçim uygular: çözülmemiş (3), <70 (4), 70-84 (2), son 3 günde >=85 (0.5).
+ * Ağırlıklı seçim uygular: çözülmemiş (2), <70 (15), 70-84 (8), son 3 günde >=85 (0.3).
  */
 export function selectRandomNote(
   notes: readonly ParsedNote[],
   recentNoteIds: readonly string[] = [],
   departmentModes: Readonly<Record<string, DepartmentModePreference>> = {},
   statsMap: Readonly<Record<string, NoteStat>> = {},
+  priorityWeakTopics = true,
 ): ParsedNote | null {
   const eligible = notes.filter(
     (n) => n.isEligible && departmentModes[n.department] !== 'exclude',
@@ -117,7 +120,7 @@ export function selectRandomNote(
   const now = Date.now();
   const fresh = eligible.filter((n) => !recentNoteIds.includes(n.id));
   if (fresh.length > 0) {
-    return pickWeighted(fresh, statsMap, now);
+    return pickWeighted(fresh, statsMap, now, priorityWeakTopics);
   }
 
   // Hepsi yakın zamanda çözüldü: mümkünse bir önceki notun arka arkaya gelmesini engelle.
@@ -126,7 +129,7 @@ export function selectRandomNote(
     eligible.length > 1 && lastNoteId
       ? eligible.filter((n) => n.id !== lastNoteId)
       : eligible;
-  return pickWeighted(nonImmediate, statsMap, now);
+  return pickWeighted(nonImmediate, statsMap, now, priorityWeakTopics);
 }
 
 // ---------- Vaka üretimi ----------

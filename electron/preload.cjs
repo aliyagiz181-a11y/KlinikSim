@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAutoLaunch: () => ipcRenderer.invoke('get-auto-launch'),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('set-auto-launch', enabled),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  saveJson: (defaultPath, data) => ipcRenderer.invoke('file:saveJson', { defaultPath, data }),
 
   onNotificationTrigger: (callback) => {
     const listener = (_event, payload) => {

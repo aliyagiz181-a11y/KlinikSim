@@ -80,6 +80,8 @@ function defaultSettings(): StoredSettings {
     activeHoursStart: '09:00',
     activeHoursEnd: '22:00',
     dailyCaseTarget: 3,
+    osceTimerMinutes: 0,
+    priorityWeakTopics: true,
   };
 }
 

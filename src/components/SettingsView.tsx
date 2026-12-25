@@ -7,6 +7,7 @@ import {
   Bell,
   BellOff,
   CheckCircle2,
+  Clock,
   Database,
   Eye,
   EyeOff,
@@ -49,7 +50,7 @@ import {
 import type { NotificationPermissionState } from '../platform/bridge';
 import { formatScheduleTime, generateRandomSchedule } from '../platform/scheduler';
 import { platformBridge } from '../platform';
-import { exportDatabaseToJson, importDatabaseFromJson } from '../utils/backup';
+import { exportDatabaseToJson, importDatabaseFromJson, exportCoursePack, importCoursePack } from '../utils/backup';
 
 export interface SettingsViewProps {
   settings: StoredSettings;
@@ -244,12 +245,50 @@ function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
     await onNotesChange();
   };
 
+  const handleImportPack = async () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const res = await importCoursePack(file);
+        alert(`${res.department} paketi eklendi: ${res.importedCount} yeni slayt içe aktarıldı, ${res.skippedCount} mevcut slayt atlandı`);
+        await onNotesChange();
+      } catch (error) {
+        alert(error instanceof Error ? error.message : 'İçe aktarma hatası');
+      }
+    };
+    input.click();
+  };
+
+  const handleSharePack = async (dept: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const res = await exportCoursePack(dept);
+      alert(res.message);
+    } catch (error) {
+      alert('Paket paylaşma hatası: ' + (error instanceof Error ? error.message : ''));
+    }
+  };
+
   if (notes.length === 0) {
     return (
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
-        <div className="flex items-center gap-2.5 text-slate-100">
-          <Database className="h-5 w-5 text-sky-400" />
-          <h2 className="text-base font-semibold">Yüklü Slaytlar ve Dersler</h2>
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2.5 text-slate-100">
+            <Database className="h-5 w-5 text-sky-400" />
+            <h2 className="text-base font-semibold">Yüklü Slaytlar ve Dersler</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleImportPack()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/40 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-900/50"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            Ders Paketi İçe Aktar (.json)
+          </button>
         </div>
         <p className="mt-3 text-xs text-slate-400">Henüz slayt yüklenmedi. Yukarıdan ders notu veya slayt ekleyerek başlayın.</p>
       </section>
@@ -258,14 +297,24 @@ function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2.5 text-slate-100">
           <Database className="h-5 w-5 text-sky-400" />
           <h2 className="text-base font-semibold">Yüklü Slaytlar ve Dersler</h2>
         </div>
-        <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
-          {groupedNotes.length} Ders • {notes.length} Slayt/Not
-        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleImportPack()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/40 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-900/50"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            Ders Paketi İçe Aktar (.json)
+          </button>
+          <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
+            {groupedNotes.length} Ders • {notes.length} Slayt/Not
+          </span>
+        </div>
       </div>
 
       <div className="mt-4 space-y-3">
@@ -288,6 +337,14 @@ function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => void handleSharePack(dept, e)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+                    title="Derse ait notları ders paketi olarak dışa aktar"
+                  >
+                    Paketi Paylaş (.json)
+                  </button>
                   <button
                     type="button"
                     onClick={(e) => handleDeleteDept(dept, deptNotes, e)}
@@ -352,6 +409,79 @@ function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
           }}
         />
       )}
+    </section>
+  );
+}
+
+interface OsceAndPriorityCardProps {
+  settings: StoredSettings;
+  onSettingsChange: (next: StoredSettings) => void;
+}
+
+function OsceAndPriorityCard({ settings, onSettingsChange }: OsceAndPriorityCardProps) {
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+      <div className="flex items-center gap-2.5 text-slate-100">
+        <Clock className="h-5 w-5 text-indigo-400" />
+        <h2 className="text-base font-semibold">OSCE Zamanlayıcı ve Zayıf Konu Önceliği</h2>
+      </div>
+      <p className="mt-1 text-xs text-slate-400">
+        Sınav simülasyonu için istasyon süresi belirleyin ve hata defterindeki zayıf konulara öncelik verin.
+      </p>
+
+      <div className="mt-4 space-y-4">
+        <div>
+          <label className="block text-xs font-medium text-slate-300">OSCE İstasyon Süresi</label>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {[
+              { value: 0, label: 'Kapalı (Serbest)' },
+              { value: 5, label: '5 Dakika' },
+              { value: 8, label: '8 Dakika' },
+              { value: 10, label: '10 Dakika' },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={async () => {
+                  const next = await saveSettings({ osceTimerMinutes: opt.value });
+                  onSettingsChange(next);
+                }}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
+                  (settings.osceTimerMinutes ?? 0) === opt.value
+                    ? 'border-indigo-600 bg-indigo-950/60 text-indigo-200'
+                    : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-slate-800 pt-4">
+          <div>
+            <p className="text-sm font-medium text-slate-200">Zayıf Kaldığım Konulardan Öncelikli Sor</p>
+            <p className="text-xs text-slate-400">Hata defterindeki zayıf notlara vaka üretiminde yüksek ağırlık verir.</p>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const nextVal = !(settings.priorityWeakTopics ?? true);
+              const next = await saveSettings({ priorityWeakTopics: nextVal });
+              onSettingsChange(next);
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              (settings.priorityWeakTopics ?? true) ? 'bg-emerald-600' : 'bg-slate-700'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                (settings.priorityWeakTopics ?? true) ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      </div>
     </section>
   );
 }
@@ -1410,6 +1540,8 @@ export function SettingsView({
           />
 
           <LoadedSlidesCard notes={notes} onNotesChange={onNotesChange} />
+
+          <OsceAndPriorityCard settings={settings} onSettingsChange={onSettingsChange} />
 
           {/* 2. Klasör İçe Aktar (Sadece masaüstünde, iOS ve Android'de gizli) */}
           {!isIOSWeb && !isMobile && (

@@ -128,6 +128,20 @@ export interface UserDiagnosis {
   management_plan: string[];
 }
 
+export interface OsceRubricItem {
+  score: number;
+  maxScore: number;
+  comment: string;
+}
+
+export interface OsceRubric {
+  anamnesis: OsceRubricItem; // 25
+  red_flags: OsceRubricItem; // 20
+  physical_exam_tests: OsceRubricItem; // 15
+  diagnosis: OsceRubricItem; // 20
+  treatment_management: OsceRubricItem; // 20
+}
+
 export interface EvaluationResult {
   score: number; // 0 - 100
   summary: string;
@@ -136,6 +150,7 @@ export interface EvaluationResult {
   management_eval: { item: string; done: boolean; comment: string }[];
   note_alignment_feedback: string;
   web_enrichment_info: string[];
+  osce_rubric?: OsceRubric;
 }
 
 export interface CaseSession {
@@ -148,6 +163,7 @@ export interface CaseSession {
   exam_logs: ExamLogEntry[];
   user_diagnosis?: UserDiagnosis;
   evaluation?: EvaluationResult;
+  hints_used?: number;
 }
 
 export interface AppSettings {
@@ -156,4 +172,6 @@ export interface AppSettings {
   emergencyRatio: number; // varsayılan 0.25 (%25)
   notesDirectory: string;
   notificationIntervalHours: number;
+  osceTimerMinutes: number; // 0, 5, 8, 10
+  priorityWeakTopics: boolean;
 }

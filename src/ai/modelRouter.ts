@@ -51,6 +51,7 @@ export interface GenerateRequest {
   validate?: (text: string) => boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
+  onStatusUpdate?: (msg: string) => void;
 }
 
 export interface GenerateResult {
@@ -109,6 +110,20 @@ function isAuthError(e: unknown): boolean {
 function canRetryWithoutSearch(e: unknown): boolean {
   const status = statusOf(e);
   return e instanceof InvalidResponseError || status === 400 || status === 403 || status === 429;
+}
+
+function isRateLimitError(e: unknown): boolean {
+  const status = statusOf(e);
+  const msg = messageOf(e).toLowerCase();
+  return (
+    status === 429 ||
+    status === 503 ||
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('quota') ||
+    msg.includes('rate limit') ||
+    msg.includes('exhausted')
+  );
 }
 
 function buildContents(
@@ -189,7 +204,7 @@ async function callModel(
   return { text, modelUsed: model, groundingUsed };
 }
 
-export async function generateWithFallback(req: GenerateRequest): Promise<GenerateResult> {
+async function executeGenerate(req: GenerateRequest): Promise<GenerateResult> {
   const apiKey = req.apiKey.trim();
   if (!apiKey) throw new ModelRouterError('Gemini API anahtarı girilmemiş.');
 
@@ -227,6 +242,47 @@ export async function generateWithFallback(req: GenerateRequest): Promise<Genera
     `Hiçbir model yanıt veremedi: ${failures.map((f) => `${f.model} (${f.status ?? 'ağ/şema'})`).join(', ')}`,
     failures,
   );
+}
+
+export async function generateWithFallback(req: GenerateRequest): Promise<GenerateResult> {
+  const maxRateLimitRetries = 2;
+  let attempt = 0;
+
+  while (true) {
+    try {
+      return await executeGenerate(req);
+    } catch (error) {
+      if (req.signal?.aborted) throw error;
+      if (isRateLimitError(error) && attempt < maxRateLimitRetries) {
+        attempt++;
+        const delaySec = attempt === 1 ? 5 : 15;
+        const msg = `Ücretsiz Gemini dakikalık limitine takıldın — ${delaySec} saniye içinde otomatik tekrar deneniyor...`;
+        if (req.onStatusUpdate) {
+          req.onStatusUpdate(msg);
+        } else {
+          console.warn(msg);
+        }
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, delaySec * 1000);
+          req.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(t);
+              reject(req.signal?.reason);
+            },
+            { once: true },
+          );
+        });
+        continue;
+      }
+      if (isRateLimitError(error)) {
+        throw new ModelRouterError(
+          'Ücretsiz Gemini API limitin doldu; 1 dakika bekleyip tekrar deneyebilir veya Ayarlar\'dan modeli kontrol edebilirsin.',
+        );
+      }
+      throw error;
+    }
+  }
 }
 
 export interface ApiKeyTestResult {

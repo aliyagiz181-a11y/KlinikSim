@@ -60,6 +60,7 @@ export interface ElectronAPI {
   getAutoLaunch(): Promise<boolean>;
   setAutoLaunch(enabled: boolean): Promise<boolean>;
   openExternal(url: string): Promise<void>;
+  saveJson(defaultPath: string, data: string): Promise<{ filePath?: string; canceled?: boolean }>;
   onNotificationTrigger(
     callback: (payload: ScheduledNotificationPayload) => void,
   ): () => void;
