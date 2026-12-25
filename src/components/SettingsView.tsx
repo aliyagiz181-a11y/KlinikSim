@@ -541,8 +541,19 @@ export function SettingsView({
   onOpenOnboarding,
 }: SettingsViewProps) {
   const isDesktop = Boolean(platformBridge.isDesktop);
-  const isMobile = Boolean(platformBridge.isNativeMobile);
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(max-width: 767px)').matches;
+  });
   const isIOSWeb = Boolean(platformBridge.isIOSWeb);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(max-width: 767px)');
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mediaQuery.addEventListener('change', handler);
+    return () => mediaQuery.removeEventListener('change', handler);
+  }, []);
 
   const [apiKeyInput, setApiKeyInput] = useState(settings.geminiApiKey);
   const [showKey, setShowKey] = useState(false);
@@ -553,6 +564,17 @@ export function SettingsView({
 
   const [isImporting, setIsImporting] = useState(false);
   const [mobileTab, setMobileTab] = useState<'slaytlar' | 'brans_havuz' | 'sistem'>('slaytlar');
+
+  const handleTabChange = (tab: 'slaytlar' | 'brans_havuz' | 'sistem') => {
+    setMobileTab(tab);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.scrollTop = 0;
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+  };
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateCheckResult, setUpdateCheckResult] = useState<string | null>(null);
 
@@ -1038,10 +1060,10 @@ export function SettingsView({
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-12">
       {/* Mobil Segmented Pill Bar */}
-      <div className="sticky top-0 z-25 flex gap-1 rounded-2xl bg-slate-900/90 p-1.5 backdrop-blur-md border border-slate-800 md:hidden shadow-lg">
+      <div className="sticky top-0 z-20 flex gap-1 rounded-2xl bg-slate-900/90 p-1.5 backdrop-blur-md border border-slate-800 md:hidden shadow-lg">
         <button
           type="button"
-          onClick={() => setMobileTab('slaytlar')}
+          onClick={() => handleTabChange('slaytlar')}
           className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
             mobileTab === 'slaytlar' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
           }`}
@@ -1050,7 +1072,7 @@ export function SettingsView({
         </button>
         <button
           type="button"
-          onClick={() => setMobileTab('brans_havuz')}
+          onClick={() => handleTabChange('brans_havuz')}
           className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
             mobileTab === 'brans_havuz' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
           }`}
@@ -1059,7 +1081,7 @@ export function SettingsView({
         </button>
         <button
           type="button"
-          onClick={() => setMobileTab('sistem')}
+          onClick={() => handleTabChange('sistem')}
           className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
             mobileTab === 'sistem' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
           }`}
@@ -1097,7 +1119,8 @@ export function SettingsView({
       </div>
 
       {/* 1. Gemini API Anahtarı */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+      {(!isMobile || mobileTab === 'sistem') && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="flex items-center gap-2.5 text-slate-100">
           <KeyRound className="h-5 w-5 text-sky-400" />
           <h2 className="text-base font-semibold">Gemini API Anahtarı (BYOK)</h2>
@@ -1215,158 +1238,163 @@ export function SettingsView({
           </div>
         )}
       </section>
+      )}
 
-      <DocumentImportCard
-        settings={settings}
-        departments={departmentStats.map(([dept]) => dept)}
-        onImported={handleDocumentsImported}
-      />
+      {(!isMobile || mobileTab === 'slaytlar') && (
+        <>
+          <DocumentImportCard
+            settings={settings}
+            departments={departmentStats.map(([dept]) => dept)}
+            onImported={handleDocumentsImported}
+          />
 
-      {/* 2. Klasör İçe Aktar (Sadece masaüstünde, iOS ve Android'de gizli) */}
-      {!isIOSWeb && !isMobile && (
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-slate-100">
-              <FolderOpen className="h-5 w-5 text-emerald-400" />
-              <h2 className="text-base font-semibold">Klasör İçe Aktar</h2>
-            </div>
+          {/* 2. Klasör İçe Aktar (Sadece masaüstünde, iOS ve Android'de gizli) */}
+          {!isIOSWeb && !isMobile && (
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-slate-100">
+                  <FolderOpen className="h-5 w-5 text-emerald-400" />
+                  <h2 className="text-base font-semibold">Klasör İçe Aktar</h2>
+                </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handlePickFolder()}
-                disabled={isImporting}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
-              >
-                {isImporting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <FolderOpen className="h-4 w-4" />
-                )}
-                Klasör Seç
-              </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePickFolder()}
+                    disabled={isImporting}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {isImporting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <FolderOpen className="h-4 w-4" />
+                    )}
+                    Klasör Seç
+                  </button>
 
-              {notes.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleClearNotes()}
-                  onBlur={() => setConfirmClearNotes(false)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
-                    confirmClearNotes
-                      ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-500'
-                      : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-700 hover:text-rose-300'
-                  }`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  {confirmClearNotes ? 'Emin misin? Tıkla ve Sil' : 'Notları Temizle'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <p className="mt-1.5 text-sm text-slate-400">
-            İçinde ders klasörleri olan bir klasörü seç; tüm PDF, PowerPoint, Word ve metin dosyalarını alt klasör adlarıyla otomatik ekler (hızlı metin okuma). Üzerinde el yazısı/çarpı olan PDF&apos;ler için yukarıdaki Görsel AI seçeneğini kullan.
-          </p>
-
-          {folderProgress && (
-            <div className="mt-3 text-xs text-sky-200" role="status">
-              {folderProgress}
-            </div>
-          )}
-
-          {importNotice && (
-            <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-200">
-              {importNotice}
-            </div>
-          )}
-
-          {folderSavedNotes && folderSavedNotes.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 text-xs text-emerald-200">
-              <span>Uygulama hafızasına kaydedildi ({folderSavedNotes.length} dosya).</span>
-              <button
-                type="button"
-                onClick={() => setShowFolderPreview(true)}
-                className="rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white transition hover:bg-emerald-500"
-              >
-                Çıkarılan Metni Gör
-              </button>
-            </div>
-          )}
-
-          {showFolderPreview && folderSavedNotes && (
-            <NotePreviewModal
-              notes={folderSavedNotes}
-              noticeText="Uygulama hafızasına ders notları başarıyla kaydedildi."
-              onClose={() => setShowFolderPreview(false)}
-            />
-          )}
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <p className="text-xs text-slate-400">Toplam Not</p>
-              <p className="mt-1 text-2xl font-semibold text-slate-100">{notes.length}</p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <p className="text-xs text-slate-400">Aktif Uygun Not</p>
-              <p className="mt-1 text-2xl font-semibold text-emerald-400">{eligibleCount}</p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <p className="text-xs text-slate-400">Algılanan Branş</p>
-              <p className="mt-1 text-2xl font-semibold text-sky-400">{departmentStats.length}</p>
-            </div>
-          </div>
-
-          {departmentStats.length > 0 && (
-            <div className="mt-4">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
-                Branş Dağılımı &amp; Vaka Modu Tercihi
-              </p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {departmentStats.map(([dept, stat]) => {
-                  const currentMode: DepartmentModePreference =
-                    settings.departmentModes[dept] ?? 'auto';
-                  const isExcluded = currentMode === 'exclude';
-                  return (
-                    <div
-                      key={dept}
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
-                        isExcluded
-                          ? 'border-slate-800/70 bg-slate-950/40 text-slate-500'
-                          : 'border-slate-700/80 bg-slate-800/60 text-slate-200'
+                  {notes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearNotes()}
+                      onBlur={() => setConfirmClearNotes(false)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
+                        confirmClearNotes
+                          ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-500'
+                          : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-700 hover:text-rose-300'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <span className={`block truncate font-medium ${isExcluded ? 'line-through' : ''}`}>
-                          {dept}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          {stat.eligible}/{stat.total} uygun not
-                        </span>
-                      </div>
-                      <select
-                        aria-label={`${dept} vaka modu`}
-                        value={currentMode}
-                        onChange={(e) =>
-                          void handleDepartmentModeChange(
-                            dept,
-                            e.target.value as DepartmentModePreference,
-                          )
-                        }
-                        className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none"
-                      >
-                        {MODE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  );
-                })}
+                      <Trash2 className="h-4 w-4" />
+                      {confirmClearNotes ? 'Emin misin? Tıkla ve Sil' : 'Notları Temizle'}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+
+              <p className="mt-1.5 text-sm text-slate-400">
+                İçinde ders klasörleri olan bir klasörü seç; tüm PDF, PowerPoint, Word ve metin dosyalarını alt klasör adlarıyla otomatik ekler (hızlı metin okuma). Üzerinde el yazısı/çarpı olan PDF&apos;ler için yukarıdaki Görsel AI seçeneğini kullan.
+              </p>
+
+              {folderProgress && (
+                <div className="mt-3 text-xs text-sky-200" role="status">
+                  {folderProgress}
+                </div>
+              )}
+
+              {importNotice && (
+                <div className="mt-3 rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-200">
+                  {importNotice}
+                </div>
+              )}
+
+              {folderSavedNotes && folderSavedNotes.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 text-xs text-emerald-200">
+                  <span>Uygulama hafızasına kaydedildi ({folderSavedNotes.length} dosya).</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowFolderPreview(true)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white transition hover:bg-emerald-500"
+                  >
+                    Çıkarılan Metni Gör
+                  </button>
+                </div>
+              )}
+
+              {showFolderPreview && folderSavedNotes && (
+                <NotePreviewModal
+                  notes={folderSavedNotes}
+                  noticeText="Uygulama hafızasına ders notları başarıyla kaydedildi."
+                  onClose={() => setShowFolderPreview(false)}
+                />
+              )}
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                  <p className="text-xs text-slate-400">Toplam Not</p>
+                  <p className="mt-1 text-2xl font-semibold text-slate-100">{notes.length}</p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                  <p className="text-xs text-slate-400">Aktif Uygun Not</p>
+                  <p className="mt-1 text-2xl font-semibold text-emerald-400">{eligibleCount}</p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                  <p className="text-xs text-slate-400">Algılanan Branş</p>
+                  <p className="mt-1 text-2xl font-semibold text-sky-400">{departmentStats.length}</p>
+                </div>
+              </div>
+
+              {departmentStats.length > 0 && (
+                <div className="mt-4">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
+                    Branş Dağılımı &amp; Vaka Modu Tercihi
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {departmentStats.map(([dept, stat]) => {
+                      const currentMode: DepartmentModePreference =
+                        settings.departmentModes[dept] ?? 'auto';
+                      const isExcluded = currentMode === 'exclude';
+                      return (
+                        <div
+                          key={dept}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                            isExcluded
+                              ? 'border-slate-800/70 bg-slate-950/40 text-slate-500'
+                              : 'border-slate-700/80 bg-slate-800/60 text-slate-200'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className={`block truncate font-medium ${isExcluded ? 'line-through' : ''}`}>
+                              {dept}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {stat.eligible}/{stat.total} uygun not
+                            </span>
+                          </div>
+                          <select
+                            aria-label={`${dept} vaka modu`}
+                            value={currentMode}
+                            onChange={(e) =>
+                              void handleDepartmentModeChange(
+                                dept,
+                                e.target.value as DepartmentModePreference,
+                              )
+                            }
+                            className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none"
+                          >
+                            {MODE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
           )}
-        </section>
+        </>
       )}
 
       {/* Veri Yedekleme & Geri Yükleme */}
