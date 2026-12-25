@@ -263,13 +263,18 @@ function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
     input.click();
   };
 
-  const handleSharePack = async (dept: string, e: React.MouseEvent) => {
+  const handleSharePack = async (dept: string, e: React.MouseEvent, action: 'share' | 'save' = 'share') => {
     e.stopPropagation();
     try {
-      const res = await exportCoursePack(dept);
-      alert(res.message);
+      const res = await exportCoursePack(dept, action);
+      if (res.message) {
+        alert(res.message);
+      }
     } catch (error) {
-      alert('Paket paylaşma hatası: ' + (error instanceof Error ? error.message : ''));
+      const msg = error instanceof Error ? error.message : '';
+      if (msg && !msg.includes('iptal') && !msg.includes('cancelled')) {
+        alert('Paket paylaşma hatası: ' + msg);
+      }
     }
   };
 
@@ -336,14 +341,22 @@ function LoadedSlidesCard({ notes, onNotesChange }: LoadedSlidesCardProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={(e) => void handleSharePack(dept, e)}
+                    onClick={(e) => void handleSharePack(dept, e, 'share')}
                     className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
-                    title="Derse ait notları ders paketi olarak dışa aktar"
+                    title="Derse ait notları paylaş (WhatsApp, vb.)"
                   >
-                    Paketi Paylaş (.json)
+                    Paylaş
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => void handleSharePack(dept, e, 'save')}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+                    title="Derse ait notları cihaza kaydet"
+                  >
+                    Kaydet
                   </button>
                   <button
                     type="button"
@@ -923,10 +936,16 @@ export function SettingsView({
     setIsBackingUp(true);
     setBackupNotice(null);
     try {
-      await exportDatabaseToJson();
-      setBackupNotice('Yedek dosyası başarıyla indirildi.');
+      const res = await exportDatabaseToJson();
+      if (res.success && res.message) {
+        setBackupNotice(res.message);
+        alert(res.message);
+      }
     } catch (error) {
-      setBackupNotice(`Yedek alınırken hata oluştu: ${error instanceof Error ? error.message : 'Bilinmeyen hata'}`);
+      const msg = error instanceof Error ? error.message : '';
+      if (msg && !msg.includes('iptal') && !msg.includes('cancelled')) {
+        setBackupNotice(`Yedek alınırken hata oluştu: ${msg}`);
+      }
     } finally {
       setIsBackingUp(false);
     }

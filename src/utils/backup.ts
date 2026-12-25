@@ -1,8 +1,16 @@
 // src/utils/backup.ts
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { db } from '../db/database';
 import type { ParsedNote } from '../parsers/noteParser';
 import type { CaseCard, CaseSession } from '../types/case';
 import type { NoteStat } from '../db/database';
+
+export interface NativeFilePlugin {
+  saveFile(options: { filename: string; content: string; mimeType?: string }): Promise<{ saved?: boolean; cancelled?: boolean; filename?: string }>;
+  shareFile(options: { filename: string; content: string; mimeType?: string; title?: string }): Promise<{ shared?: boolean }>;
+}
+
+export const NativeFile = registerPlugin<NativeFilePlugin>('NativeFile');
 
 export interface BackupData {
   version: number;
@@ -33,8 +41,32 @@ export async function saveOrShareJsonFile(
   filename: string,
   jsonString: string,
   shareTitle: string,
+  preferredAction?: 'save' | 'share',
 ): Promise<SaveResult> {
-  // 1. Windows Electron
+  // 1. Android Native Capacitor (NativeFile plugin)
+  if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    try {
+      if (preferredAction === 'save') {
+        const res = await NativeFile.saveFile({ filename, content: jsonString, mimeType: 'application/json' });
+        if (res && res.cancelled) {
+          return { success: false, message: '' };
+        }
+        if (res && res.saved) {
+          const savedName = res.filename || filename;
+          return { success: true, message: `Yedek seçtiğin konuma kaydedildi (${savedName})`, filePath: savedName };
+        }
+      } else {
+        const res = await NativeFile.shareFile({ filename, content: jsonString, mimeType: 'application/json', title: shareTitle });
+        if (res && res.shared) {
+          return { success: true, message: 'Dosya paylaşım menüsüne aktarıldı.' };
+        }
+      }
+    } catch (err) {
+      console.error('NativeFile plugin error:', err);
+    }
+  }
+
+  // 2. Windows Electron
   if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.saveJson === 'function') {
     try {
       const res = await window.electronAPI.saveJson(filename, jsonString);
@@ -47,7 +79,7 @@ export async function saveOrShareJsonFile(
     }
   }
 
-  // 2. Mobile Native Share (Android APK & iPhone PWA)
+  // 3. Mobile Native Share (iPhone PWA / web)
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
       const file = new File([jsonString], filename, { type: 'application/json' });
@@ -68,7 +100,7 @@ export async function saveOrShareJsonFile(
     }
   }
 
-  // 3. Web File System Access API (showSaveFilePicker)
+  // 4. Web File System Access API (showSaveFilePicker)
   if (typeof window !== 'undefined' && 'showSaveFilePicker' in window) {
     try {
       const pickerOpts = {
@@ -89,7 +121,7 @@ export async function saveOrShareJsonFile(
     }
   }
 
-  // 4. Fallback Blob Download
+  // 5. Fallback Blob Download
   try {
     const blob = new Blob([jsonString], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -143,10 +175,10 @@ export async function exportDatabaseToJson(): Promise<SaveResult> {
   const filename = `kliniksim-yedek-${dateStr}.json`;
   const jsonStr = JSON.stringify(backup, null, 2);
 
-  return saveOrShareJsonFile(filename, jsonStr, 'KlinikSim Tam Sistem Yedeği');
+  return saveOrShareJsonFile(filename, jsonStr, 'KlinikSim Tam Sistem Yedeği', 'save');
 }
 
-export async function exportCoursePack(department: string): Promise<SaveResult> {
+export async function exportCoursePack(department: string, action: 'share' | 'save' = 'share'): Promise<SaveResult> {
   const allNotes = await db.notes.toArray();
   const deptNotes = allNotes.filter((n) => n.department === department);
 
@@ -162,7 +194,7 @@ export async function exportCoursePack(department: string): Promise<SaveResult> 
   const filename = `kliniksim-ders-paketi-${safeName}.json`;
   const jsonStr = JSON.stringify(pack, null, 2);
 
-  return saveOrShareJsonFile(filename, jsonStr, `${department} Ders Paketi`);
+  return saveOrShareJsonFile(filename, jsonStr, `${department} Ders Paketi`, action);
 }
 
 export async function importCoursePack(file: File): Promise<{ department: string; importedCount: number; skippedCount: number }> {
