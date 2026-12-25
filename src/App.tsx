@@ -464,7 +464,6 @@ export function App() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
-      <UpdateBanner />
       <OnboardingModal
         isOpen={isOnboardingOpen}
         onClose={() => {
@@ -560,6 +559,8 @@ export function App() {
           ?
         </button>
       </header>
+
+      <UpdateBanner />
 
       {/* Uygulama İçi Bildirim Bannerı */}
       {incomingBanner && (

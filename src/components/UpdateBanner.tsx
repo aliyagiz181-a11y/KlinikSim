@@ -74,18 +74,18 @@ export function UpdateBanner() {
 
   if (!updateInfo || dismissed) return null;
 
+  const latestVersion = updateInfo.version;
+
   return (
-    <div className="bg-gradient-to-r from-sky-900 via-sky-800 to-indigo-900 text-white px-3 py-2 text-xs shadow-md border-b border-sky-700/50 flex items-center justify-between gap-2 z-40 relative shrink-0">
-      <div className="flex items-center gap-2 min-w-0">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-500/30 text-sky-200 font-bold">
-          <ArrowDownToLine className="h-3 w-3" />
-        </span>
-        <span className="font-semibold truncate">
-          Yeni sürüm hazır ({updateInfo.version})!
+    <div className="w-full shrink-0 min-h-[48px] px-3 py-2.5 bg-sky-600 text-white border-b border-sky-400/40 shadow-sm flex items-center justify-between gap-2.5 relative z-30">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <ArrowDownToLine className="h-4 w-4 shrink-0 text-white" />
+        <span className="text-xs sm:text-sm font-medium text-white leading-snug break-words">
+          Yeni sürüm hazır (v{latestVersion})
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         <a
           href={updateInfo.url}
           onClick={(e) => {
@@ -99,14 +99,14 @@ export function UpdateBanner() {
           }}
           target="_blank"
           rel="noopener noreferrer"
-          className="rounded-md bg-white px-2.5 py-1 font-semibold text-sky-950 transition hover:bg-sky-100 shadow-sm text-xs"
+          className="px-3 py-1.5 rounded-lg bg-white text-sky-700 font-semibold text-xs whitespace-nowrap shadow-sm transition hover:bg-sky-50"
         >
           Güncelle
         </a>
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="rounded-md p-1 text-sky-200 hover:bg-sky-800/60 hover:text-white transition"
+          className="p-1.5 text-white/90 hover:text-white transition rounded-md hover:bg-sky-700/50"
           aria-label="Kapat"
         >
           <X className="h-4 w-4" />
